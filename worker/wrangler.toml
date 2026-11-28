@@ -8,3 +8,12 @@ keep_vars = true
 [[kv_namespaces]]
 binding = "KV"
 id = "f5f70e23830f420e996b75aa78e3ec04"
+
+# 計數、快取、短網址存在 Durable Object（SQLite），免費額度每天 10 萬次寫入
+[[durable_objects.bindings]]
+name = "DB"
+class_name = "Store"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Store"]
