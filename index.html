@@ -2223,6 +2223,7 @@ async function quickLvr(){
     try { hit = await geocodeG(isAddr ? qProp.address : `臺中市${t}`); } catch(e){ hit = null; }
     if (hit){ qProp.lat = hit[0]; qProp.lng = hit[1]; qProp.geoAddr = hit[2] || ''; if (!isAddr && hit[2]) qProp.address = String(hit[2]).replace(/^\d+/, '').replace(/^台灣/, '').replace(/([區鄉鎮])[^路街道\d]{1,4}里(?![路街])/, '$1');
     if (!isAddr && qProp.geoAddr) qProp.geoAddr = qProp.geoAddr.replace(/([區鄉鎮])[^路街道\d]{1,4}里(?![路街])/, '$1'); }
+    if (!splitAddr(qProp.address).dist){ const gd = (String(qProp.geoAddr || '').match(/(?:臺|台)中市([^\s\d]{1,3}區)/) || [])[1] || ($('qDist').value ? $('qDist').value + '區' : ''); if (gd) qProp.address = qProp.address.replace(/^((?:臺|台)中市)?/, '臺中市' + gd); } // 地址沒寫行政區：用 Google 定位結果或選單補上，社區辨識才查得到
   }
   const p = qProp, run = ++qRun;
   $('qSec').hidden = false; renderQBar();
