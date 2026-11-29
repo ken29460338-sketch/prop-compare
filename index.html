@@ -2008,7 +2008,7 @@ function commOf(p, x){
 }
 // 信義官網查到的社區名稱（依門牌，不含樓層）：瀏覽器記住，查不到的同一次開網頁不重查
 const commCache = store.get('pc-comm', {}), commAsked = new Set(), commWant = new Set();
-const doorKey = t => String(t || '').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248)).replace(/臺/g, '台').replace(/\s/g, '').replace(/^台中[市縣]/, '').replace(/^(中|東|南|西|北|北屯|西屯|南屯|太平|大里|霧峰|烏日|豐原|后里|石岡|東勢|和平|新社|潭子|大雅|神岡|大肚|沙鹿|龍井|梧棲|清水|大甲|外埔|大安)區/, '').replace(/(\d)段/g, (m, d) => '〇一二三四五六七八九'[d] + '段').replace(/(號).*$/, '$1');
+const doorKey = t => String(t || '').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248)).replace(/臺/g, '台').replace(/\s/g, '').replace(/^台中[市縣]/, '').replace(/^(中|東|南|西|北|北屯|西屯|南屯|太平|大里|霧峰|烏日|豐原|后里|石岡|東勢|和平|新社|潭子|大雅|神岡|大肚|沙鹿|龍井|梧棲|清水|大甲|外埔|大安)區/, '').replace(/^[^路街道巷弄號\d]{1,4}里(?=.*?[路街道])/, '').replace(/(\d)段/g, (m, d) => '〇一二三四五六七八九'[d] + '段').replace(/(號).*$/, '$1');
 function commTd(p, x){
   const own = commOf(p, x); if (own) return `<td>${esc(own)}</td>`;
   const k = doorKey((x.road || '') + x.r[1]);
