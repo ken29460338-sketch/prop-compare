@@ -1749,7 +1749,7 @@ function lvrMatch(p, rows, loc, cat = 'tower'){
 // 屋齡篩選（依成交當時的屋齡）；土地沒有屋齡，整批都沒有屋齡時不篩
 function lvrAgeFilter(list){
   if (lvrAge === 'all' || !list.some(r => r[13] != null)) return list;
-  const [lo, hi] = lvrAge.split('-').map(x => x === '' ? Infinity : +x);
+  let [lo, hi] = lvrAge.split('-').map(x => x === '' ? Infinity : +x); if (lo === 0) lo = -Infinity; // 5 年內含預售／新成屋（屋齡可能是負的）
   return list.filter(r => r[13] != null && r[13] >= lo && r[13] < hi);
 }
 const lvrAgeLabel = () => { if (lvrAge === 'all') return ''; const [lo, hi] = lvrAge.split('-'); return !hi ? `・屋齡 ${lo} 年以上` : +lo === 0 ? `・屋齡 ${hi} 年內` : `・屋齡 ${lo}–${hi} 年`; };
@@ -1967,7 +1967,7 @@ async function renderLvrInner(){
       $('lvrList').innerHTML = out.join('') + `<p class="msg">正在推估第 ${i + 1} 間周遭成交的位置…（第一次查會比較久，之後會記住）</p>`;
       const res = await lvrRadius(p, cat, idx, +lvrScope, run);
       if (res.stale || run !== lvrRun) return;
-      const body = res.msg ? `<p class="msg">${esc(res.msg)}</p>` : !res.rows.length ? `<p class="msg">${esc(res.scope)}：${res.label}查無成交，可以改看較長的期間。</p>`
+      const body = res.msg ? `<p class="msg">${esc(res.msg)}</p>` : !res.rows.length ? `<p class="msg">${esc(res.scope)}：${res.label}查無成交，可以${lvrAge !== 'all' ? '放寬屋齡或' : ''}改看較長的期間。</p>`
         : (cat === 'house' || cat === 'shoph') ? landTable(p, cat, res) : condoTable(p, res.rows, `${res.scope}｜${res.label} ${res.rows.length} 筆`);
       out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${body}${res.short ? '<p class="msg">附近道路很多，這次只推估了一部分，再按一次範圍按鈕可以補齊。</p>' : ''}</div>`);
       continue;
