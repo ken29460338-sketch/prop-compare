@@ -2045,12 +2045,15 @@ async function commRows(p, cat, idx){
   if (!cd || !cd.doors || !cd.doors.length) return null;
   const re = CAT_RE[cat] || /./, want = new Set(cd.doors), dist = commDist(p), roadOf = new Map(), hit = [];
   const roads = [...new Set(cd.doors.map(d => (d.match(/^(.+?(?:路|街|大道)(?:[一二三四五六七八九]段)?)/) || [])[1]).filter(Boolean))];
-  for (const rd0 of roads){
-    const rd = normRoad(rd0);
-    const town = Object.keys(idx.towns).find(t => t.replace(/區$/, '') === dist && idx.towns[t].includes(rd)) || Object.keys(idx.towns).find(t => idx.towns[t].includes(rd));
-    if (!town) continue;
-    const rows = await lvrRoad(town, rd);
-    for (const r of rows) if (re.test(r[7]) && want.has(doorKey(rd + r[1]))){ hit.push(r); roadOf.set(r, rd); }
+  const rk = t => doorKey(String(t).replace(/^(.{1,3}區)(?=.+[路街道])/, '')); // 路名正規化：去掉區名、1段→一段、臺→台
+  const want2 = new Set(roads.map(rk));
+  for (const [town, list] of Object.entries(idx.towns)){
+    for (const rd of list){
+      if (!want2.has(rk(rd))) continue; // 實價登錄同一條路常有好幾種寫法（美村路一段／美村路1段／西區美村路一段）
+      if (dist && town.replace(/區$/, '') !== dist && !rd.includes(dist)) continue;
+      const rows = await lvrRoad(town, rd), base = rk(rd);
+      for (const r of rows) if (re.test(r[7]) && want.has(doorKey(base + r[1]))){ hit.push(r); roadOf.set(r, base); }
+    }
   }
   if (!hit.length) return null;
   hit.sort((a, b) => b[0] - a[0]);
