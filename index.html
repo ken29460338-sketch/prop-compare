@@ -1153,7 +1153,18 @@ async function buildFullPdf(){
 }
 $('dlPdf').addEventListener('click', buildFullPdf);
 $('cpImg').addEventListener('click', async () => {
-  try { await navigator.clipboard.write([new ClipboardItem({'image/png': blobOf(lastCanvas)})]); $('omsg').textContent = '圖片已複製，可以直接貼到 LINE。'; }
+  // 剪貼簿一次只能放一張圖：有好幾頁時（例如實價登錄續頁），把所有頁直向接成一張長圖再複製
+  const pages = prevPages.length ? prevPages : (lastCanvas ? [lastCanvas] : []);
+  const one = pages.length <= 1 ? pages[0] : (() => {
+    const W = Math.max(...pages.map(c => c.width)), gap = 24;
+    let H = pages.reduce((a, c) => a + Math.round(c.height * W / c.width), 0) + gap * (pages.length - 1);
+    const k = H > 30000 ? 30000 / H : 1; // 瀏覽器畫布高度有上限
+    const cv = document.createElement('canvas'); cv.width = Math.round(W * k); cv.height = Math.round(H * k);
+    const ctx = cv.getContext('2d'); ctx.fillStyle = '#e9e6df'; ctx.fillRect(0, 0, cv.width, cv.height);
+    let y = 0; for (const c of pages){ const h = Math.round(c.height * W / c.width * k); ctx.drawImage(c, 0, y, cv.width, h); y += h + Math.round(gap * k); }
+    return cv;
+  })();
+  try { await navigator.clipboard.write([new ClipboardItem({'image/png': blobOf(one)})]); $('omsg').textContent = pages.length > 1 ? `已把 ${pages.length} 頁接成一張長圖複製，可以直接貼到 LINE。` : '圖片已複製，可以直接貼到 LINE。'; }
   catch(e){ $('omsg').textContent = '這個瀏覽器不允許複製圖片，請改用下載圖片。'; }
 });
 // ---- Google 用量：顯示今日／本月使用次數與剩餘次數，可以調整每日上限 ----
