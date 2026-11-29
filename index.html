@@ -659,7 +659,7 @@ $('cols').addEventListener('click', e => {
   if (e.target.id === 'sortDir'){ sortAsc = !sortAsc; render(); return; }
   const b = e.target.closest('[data-show]'); if (b){ hide = hide.filter(x => x !== b.dataset.show); store.set('pc-hide3', hide); render(); }
 });
-['agent','phone','store','client','note','estPrice'].forEach(id => {
+['agent','phone','store','client','note'].forEach(id => {
   $(id).value = store.get('pc-'+id, '');
   $(id).addEventListener('input', () => store.set('pc-'+id, $(id).value));
 });
