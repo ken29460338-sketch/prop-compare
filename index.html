@@ -481,10 +481,12 @@ function calc(p){
 
 // ---- parse pasted listing messages ----
 const toHalfW = s => String(s || '').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248)).replace(/－/g, '-');
+let ALL_LOTS = [];
 function parseText(t){
   t = String(t || '').replace(/\r/g,'');
   let blocks = t.split(/(?=推薦[:：])|(?=^\s*[【\[])/m).map(s => s.trim()).filter(Boolean);
   if (blocks.length <= 1) blocks = t.split(/\n\s*\n/).map(s => s.trim()).filter(Boolean);
+  ALL_LOTS = [...toHalfW(t).matchAll(/(?:(?:臺|台)中市)?([^\s\d，,:：]{1,3}區)?\s*([^\s\d，,:：區]{1,8}段)\s*(\d+(?:[-之]\d+)?)\s*地號/g)].map(m => ({raw: m[0], dist: m[1] || '', sect: m[2], no: m[3].replace('之', '-')}));
   const out = [];
   for (const b of blocks){
     const g = (re) => { const m = b.match(re); return m ? m[1].trim() : ''; };
@@ -498,9 +500,12 @@ function parseText(t){
     const after = tm ? b.slice(tm.index + tm[0].length) : '';
     let address = ((after.match(/^\s*([^\s，,]+?)(?=\s|登記|總價|$)/) || [])[1] || '').replace(/^[\]】]+/, '');
     // 土地：訊息常寫「台中市西區土庫段61地號」或「忠明南路６１地號」，抓出地段地號，地址只留路名
-    const lm = toHalfW(b).match(/(?:(?:臺|台)中市)?([^\s\d，,:：]{1,3}區)?\s*([^\s\d，,:：區]{1,8}段)\s*(\d+(?:[-之]\d+)?)\s*地號/);
+    // 訊息裡的地號可能在另一行（例如「信義房屋🏠周綜宸 台中市西區土庫段61地號」在物件前面），用地址上的號碼對回同一筆
+    const addrNo = (toHalfW(b).match(/[路街道](?:\d+巷)?(?:\d+弄)?\s*(\d+(?:[-之]\d+)?)\s*地號/) || [])[1];
+    const inBlock = ALL_LOTS.filter(l => toHalfW(b).includes(l.raw));
+    const lm = (addrNo && ALL_LOTS.find(l => l.no === addrNo.replace('之', '-') && (!l.dist || toHalfW(b).includes(l.dist)))) || (inBlock.length === 1 && !addrNo ? inBlock[0] : null);
     let landSect = '', landNo = '', landDist = '';
-    if (lm){ landDist = lm[1] || ''; landSect = lm[2]; landNo = lm[3].replace('之', '-'); }
+    if (lm){ landDist = lm.dist; landSect = lm.sect; landNo = lm.no; }
     if (/地號/.test(address)) address = toHalfW(address).replace(/\d+(?:[-之]\d+)?地號$/, '');
     const p = {
       id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), code, title, address, price, origPrice: price,
