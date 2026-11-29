@@ -1980,7 +1980,7 @@ async function renderLvrInner(){
     }
     const loc = await lvrLocate(p);
     if (run !== lvrRun) return;
-    if (!loc){ out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}<p class="msg">沒有路名，查不到行情。請在表格或帶看路線補上地址。</p></div>`); continue; }
+    if (!loc){ out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}<p class="msg">沒有路名，查不到行情。請在上面「行情地址」輸入完整地址後按「用這個地址重新查」。</p></div>`); continue; }
     const town = loc.town && (idx.towns[loc.town] || []).includes(loc.road) ? loc.town : Object.keys(idx.towns).find(t => idx.towns[t].includes(loc.road));
     const rows = town ? await lvrRoad(town, loc.road) : [];
     if (run !== lvrRun) return;
