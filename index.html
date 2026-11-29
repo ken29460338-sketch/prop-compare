@@ -2378,7 +2378,7 @@ async function pickComm(e, dist){
   const cat = $('qCat').value;
   $('qCands').innerHTML = ''; $('qAddr').value = e.name;
   const addr = /^(臺|台)中/.test(e.addr) ? e.addr : `臺中市${dist}區${e.addr}`;
-  qProp = {id: 'quick', qKey: e.name + '|' + cat, title: e.name, ptype: LVR_CAT[cat], address: addr, community: e.name};
+  qProp = {id: 'quick', qKey: e.name + '|' + cat + '|' + $('qDist').value, title: e.name, ptype: LVR_CAT[cat], address: addr, community: e.name};
   $('qMsg').textContent = '定位中…';
   try { const hit = await geocodeG(addr); if (hit){ qProp.lat = hit[0]; qProp.lng = hit[1]; qProp.geoAddr = hit[2] || ''; } } catch(err){}
   quickLvr();
