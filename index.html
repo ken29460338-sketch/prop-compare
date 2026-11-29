@@ -1962,7 +1962,7 @@ function lvrSpanPick0(list, min){ // 依目前期間設定挑資料；自動模�
 async function lvrLandLike(p, cat, idx){
   const a = splitAddr(p.tourAddr || p.address), road = normRoad(a.road);
   let town = a.dist && idx.towns[a.dist] ? a.dist : p.landDist && idx.towns[p.landDist] ? p.landDist : (road && Object.keys(idx.towns).find(t => idx.towns[t].includes(road))) || a.dist;
-  if (!town) return {msg: '沒有行政區，查不到行情。請補上地址（例：台中市南屯區…）。'};
+  if (!town) return {msg: cat === 'land' && !p.landSect ? '這筆土地沒有地段地號也沒有行政區，查不到行情。請在比較表「地段地號」列點一下填地段、地號（例：土庫段、61），並在地址補上行政區（例：台中市西區）；或貼物件時加一行「台中市西區土庫段61地號」。' : '沒有行政區，查不到行情。請補上地址（例：台中市南屯區…）。'};
   if (cat === 'shoph'){ // 透天店面：同路段店面（沒有整區店面檔，案例不足時建議改看周遭範圍）
     const same = road && (idx.towns[town] || []).includes(road) ? (await lvrRoad(town, road)).filter(r => /店面/.test(r[7])) : [];
     const w = lvrSpanPick(same, 3);
