@@ -6,8 +6,10 @@ from pyproj import Transformer
 from shapely.geometry import shape, box, mapping
 from shapely.validation import make_valid
 
-META_CSV = 'https://newdatacenter.taichung.gov.tw/api/v1/no-auth/resource.download?rid=72a73fc6-33d6-4e13-b185-7c8c7171bbc0'
-FALLBACK_ID = '1MPX328c806JFioMsf7MQoKSca_oCuZ1Z'
+# 臺中市107年都市計畫圖(GIS)_TWD97（大台中，含建蔽率、容積率）
+META_CSV = 'https://newdatacenter.taichung.gov.tw/api/v1/no-auth/resource.download?rid=c49043ec-74fd-4b29-8fc9-4cb16ff2182c'
+FALLBACK_ID = '1KKUOT6Uzw_H36eC3wLxXAb8eJBpuClgh'
+CRS_HINT = 'TWD97'
 OUT = 'data/zoning'
 CELL = 0.01
 UA = {'User-Agent': 'Mozilla/5.0 prop-compare zoning builder'}
@@ -22,7 +24,10 @@ def get(url):
 def drive_id():
     try:
         b, _ = get(META_CSV)
-        m = re.search(r'drive\.google\.com/file/d/([\w-]+)', b.decode('utf-8', 'ignore'))
+        t = b.decode('utf-8', 'ignore')
+        global CRS_HINT
+        if 'TWD67' in t: CRS_HINT = 'TWD67'
+        m = re.search(r'drive\.google\.com/file/d/([\w-]+)', t)
         if m: return m.group(1)
     except Exception as e:
         print('meta csv 讀取失敗', e)
@@ -70,7 +75,7 @@ def main():
         if os.path.exists(p): prj = open(p, encoding='latin1').read(); break
     print('prj', prj[:300])
     # TWD67 TM2（若 prj 寫 TWD97 / 1997 就用 TWD97）
-    if re.search(r'1997|TWD97|TWD_1997', prj):
+    if re.search(r'1997|TWD97|TWD_1997', prj) or (not prj and CRS_HINT == 'TWD97'):
         src = '+proj=tmerc +lat_0=0 +lon_0=121 +k=0.9999 +x_0=250000 +y_0=0 +ellps=GRS80 +units=m +no_defs'
     else:
         src = ('+proj=tmerc +lat_0=0 +lon_0=121 +k=0.9999 +x_0=250000 +y_0=0 +ellps=aust_SA '
@@ -94,7 +99,7 @@ def main():
             'sample': [{k: str(v) for k, v in r.record(i).as_dict().items()} for i in range(min(3, len(r)))]}
         if r.shapeType not in (5, 15, 25):
             print('略過非面圖層', s, r.shapeType); continue
-        DROP = re.compile(r'(^|_)ID$|面積|AREA|LEN|SHAPE|OBJECTID|FID', re.I)
+        DROP = re.compile(r'(^|_)ID$|編號|面積|AREA|LEN|SHAPE|OBJECTID|FID|日期|文號|備註|街廓|圖名', re.I)
         n = 0
         for sr in r.iterShapeRecords():
             rec = sr.record.as_dict()
@@ -135,7 +140,7 @@ def main():
         json.dump(attrs, f, ensure_ascii=False, separators=(',', ':'))
     with open(OUT + '/meta.json', 'w', encoding='utf-8') as f:
         json.dump({'cell': CELL, 'drive': fid, 'files': listing[:300], 'fields': fields_all, 'samples': samples,
-                   'tiles': len(tiles), 'attrs': len(attrs), 'prj': prj[:300]}, f, ensure_ascii=False, indent=1)
+                   'tiles': len(tiles), 'attrs': len(attrs), 'prj': prj[:300], 'crs': CRS_HINT}, f, ensure_ascii=False, indent=1)
     print('tiles', len(tiles), 'attrs', len(attrs))
 
 if __name__ == '__main__':
