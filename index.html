@@ -234,6 +234,9 @@ button.sec{background:var(--panel);border-color:var(--rule)}
     <div class="row span" role="group" aria-label="比較範圍" style="margin-top:6px;justify-content:flex-end">
       <span class="msg" style="font-size:13px">範圍：</span><button class="s" data-scope="comm">同社區／同路段</button><button class="s" data-scope="100">物件周遭 100 公尺</button><button class="s" data-scope="200">物件周遭 200 公尺</button><button class="s" data-scope="300">物件周遭 300 公尺</button><button class="s" data-scope="500">物件周遭 500 公尺</button>
     </div>
+    <div class="row span" role="group" aria-label="屋齡篩選" style="margin-top:6px;justify-content:flex-end">
+      <span class="msg" style="font-size:13px">屋齡：</span><button class="s" data-age="all">不限</button><button class="s" data-age="0-5">5 年內</button><button class="s" data-age="5-10">5–10 年</button><button class="s" data-age="10-15">10–15 年</button><button class="s" data-age="15-20">15–20 年</button><button class="s" data-age="20-25">20–25 年</button><button class="s" data-age="25-30">25–30 年</button><button class="s" data-age="30-">30 年以上</button>
+    </div>
     <div id="lvrList"></div>
     <p class="msg" id="lvrNote" style="margin:8px 0 0"></p>
   </section>
@@ -328,6 +331,7 @@ button.sec{background:var(--panel);border-color:var(--rule)}
     <div id="lvrPrevBar" style="display:none;margin:8px 0 0">
       <div><span class="msg" style="font-size:13px;margin-right:6px">期間：</span><span data-g="span"></span></div>
       <div><span class="msg" style="font-size:13px;margin-right:6px">範圍：</span><span data-g="scope"></span></div>
+      <div><span class="msg" style="font-size:13px;margin-right:6px">屋齡：</span><span data-g="age"></span></div>
     </div>
     <p class="msg" style="margin:6px 0 10px" id="prevNote">整列都沒資料的項目不會出現在圖上。要修改內容請直接改上方表格，再按一次「產生比較圖」。</p>
     <canvas id="cv"></canvas>
@@ -878,7 +882,7 @@ function drawLvrPages(){
     cv = document.createElement('canvas'); cv.width = W * S; cv.height = H * S; ctx = cv.getContext('2d'); ctx.setTransform(S, 0, 0, S, 0, 0);
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#141414'; ctx.font = `700 24px ${FONT}`; ctx.fillText('社區行情（實價登錄）', PAD, 46);
-    ctx.fillStyle = '#6b655e'; ctx.font = `400 13px ${FONT}`; ctx.fillText(`期間：${span}｜範圍：${scope}｜資料來源：內政部不動產交易實價查詢服務網 Open Data`, PAD, 70);
+    ctx.fillStyle = '#6b655e'; ctx.font = `400 13px ${FONT}`; ctx.fillText(`期間：${span}｜範圍：${scope}${lvrAge !== 'all' ? '｜屋齡：' + ($('lvrSec').querySelector('[data-age].on')?.textContent || '') : ''}｜資料來源：內政部不動產交易實價查詢服務網 Open Data`, PAD, 70);
     ctx.fillStyle = '#7d8f6e'; ctx.fillRect(PAD, 80, W - PAD * 2, 3);
     pages.push(cv); y = 108;
   };
@@ -976,19 +980,19 @@ async function drawLayoutPage(){
   try { cv.toDataURL('image/jpeg'); } catch(e){ return null; }
   return cv;
 }
-const LVR_PREV_NOTE = '直接點上面的期間或範圍就會重新整理；上方「社區行情」區也會一起切換。';
+const LVR_PREV_NOTE = '直接點上面的期間、範圍或屋齡就會重新整理；上方「社區行情」區也會一起切換。';
 // 實價登錄預覽：期間、範圍按鈕（和上方社區行情區同步）
 function renderLvrPrevBar(){
   const bar = $('lvrPrevBar'); if (!bar) return;
-  for (const g of ['span', 'scope']){
-    const box = bar.querySelector(`[data-g="${g}"]`), cur = g === 'span' ? lvrSpan : lvrScope;
+  for (const g of ['span', 'scope', 'age']){
+    const box = bar.querySelector(`[data-g="${g}"]`), cur = g === 'span' ? lvrSpan : g === 'scope' ? lvrScope : lvrAge;
     box.innerHTML = [...$('lvrSec').querySelectorAll(`[data-${g}]`)].map(b => `<button class="s ${b.dataset[g] === cur ? 'on' : ''}" data-pg="${g}" data-v="${esc(b.dataset[g])}">${esc(b.textContent)}</button>`).join('');
   }
 }
 let lvrPrevBusy = false;
 $('lvrPrevBar').addEventListener('click', async e => {
   const b = e.target.closest('[data-pg]'); if (!b || lvrPrevBusy) return;
-  if (b.dataset.pg === 'span'){ lvrSpan = b.dataset.v; store.set('pc-lvrSpan', lvrSpan); } else { lvrScope = b.dataset.v; store.set('pc-lvrScope', lvrScope); }
+  if (b.dataset.pg === 'span'){ lvrSpan = b.dataset.v; store.set('pc-lvrSpan', lvrSpan); } else if (b.dataset.pg === 'age'){ lvrAge = b.dataset.v; store.set('pc-lvrAge', lvrAge); } else { lvrScope = b.dataset.v; store.set('pc-lvrScope', lvrScope); }
   lvrPrevBusy = true; renderLvrPrevBar(); $('prevNote').textContent = '重新整理社區行情中…（周遭範圍第一次比較久）';
   try {
     renderLvr(); await waitLvr(); await loadFonts();
@@ -1687,7 +1691,7 @@ $('tlist').addEventListener('change', e => { const i = e.target.closest('input[d
 // 比對方式：先用社區名稱查出門牌號碼（Google 地址定位），抓同路段、同門牌的成交；
 // 查不到門牌時，改抓同路段、總樓層相同、建築完成年相差 1 年內的成交（標示「推定」）。
 const LVR_BASE = 'data/lvr/B/';
-let lvrIdx, lvrTimer = null, lvrSpan = store.get('pc-lvrSpan', 'auto'), lvrScope = store.get('pc-lvrScope', 'comm'), lvrRun = 0;
+let lvrIdx, lvrTimer = null, lvrSpan = store.get('pc-lvrSpan', 'auto'), lvrScope = store.get('pc-lvrScope', 'comm'), lvrAge = store.get('pc-lvrAge', 'all'), lvrRun = 0;
 const lvrRoadCache = {}, lvrOpen = {};
 async function lvrIndex(){
   if (lvrIdx === undefined) lvrIdx = await fetch(LVR_BASE + 'index.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : null).catch(() => null);
@@ -1742,7 +1746,17 @@ function lvrMatch(p, rows, loc, cat = 'tower'){
   }
   return {hit, how};
 }
-function lvrWindow(hit){
+// 屋齡篩選（依成交當時的屋齡）；土地沒有屋齡，整批都沒有屋齡時不篩
+function lvrAgeFilter(list){
+  if (lvrAge === 'all' || !list.some(r => r[13] != null)) return list;
+  const [lo, hi] = lvrAge.split('-').map(x => x === '' ? Infinity : +x);
+  return list.filter(r => r[13] != null && r[13] >= lo && r[13] < hi);
+}
+const lvrAgeLabel = () => { if (lvrAge === 'all') return ''; const [lo, hi] = lvrAge.split('-'); return !hi ? `・屋齡 ${lo} 年以上` : +lo === 0 ? `・屋齡 ${hi} 年內` : `・屋齡 ${lo}–${hi} 年`; };
+function lvrWindow(hit0){
+  const w = lvrWindow0(lvrAgeFilter(hit0)); return {...w, label: w.label + lvrAgeLabel()};
+}
+function lvrWindow0(hit){
   const now = rocNow(), cut = y => now - y * 10000;
   if (lvrSpan === 'all') return {list: hit, label: '全部'};
   if (/^\d+$/.test(lvrSpan)) return {list: hit.filter(r => r[0] >= cut(+lvrSpan)), label: `近 ${lvrSpan} 年`};
@@ -1790,7 +1804,8 @@ const catOf = p => catFromLabel(p.ptype) || (/店面|店鋪/.test(p.ptype || '')
 const lvrCat = catOf;
 async function lvrFile(town, name){ return lvrRoad(town, name); }
 const landPing = r => r[22] ? r[22] * 0.3025 : null; // ㎡→坪（先用未四捨五入的坪數算單價）
-function lvrSpanPick(list, min){ // 依目前期間設定挑資料；自動模式少於 min 筆就往前拉
+function lvrSpanPick(list0, min){ const w = lvrSpanPick0(lvrAgeFilter(list0), min); return {...w, label: w.label + lvrAgeLabel()}; }
+function lvrSpanPick0(list, min){ // 依目前期間設定挑資料；自動模式少於 min 筆就往前拉
   const now = rocNow(), cut = y => now - y * 10000;
   if (lvrSpan === 'all') return {list, label: '全部'};
   if (/^\d+$/.test(lvrSpan)) return {list: list.filter(r => r[0] >= cut(+lvrSpan)), label: `近 ${lvrSpan} 年`};
@@ -1938,6 +1953,7 @@ async function renderLvrInner(){
   sec.hidden = false;
   for (const b of sec.querySelectorAll('[data-span]')) b.classList.toggle('on', b.dataset.span === lvrSpan);
   for (const b of sec.querySelectorAll('[data-scope]')) b.classList.toggle('on', b.dataset.scope === lvrScope);
+  for (const b of sec.querySelectorAll('[data-age]')) b.classList.toggle('on', b.dataset.age === lvrAge);
   const run = ++lvrRun, idx = await lvrIndex();
   if (!idx){ $('lvrList').innerHTML = '<p class="msg">實價登錄資料還在整理中（每月 2、12、22 日自動更新），稍後再回來看。</p>'; $('lvrNote').textContent = ''; return; }
   const out = [];
@@ -1991,6 +2007,7 @@ $('lvrSec').addEventListener('change', e => {
 $('lvrSec').addEventListener('click', e => {
   const s = e.target.closest('[data-span]'); if (s){ lvrSpan = s.dataset.span; store.set('pc-lvrSpan', lvrSpan); renderLvr(); return; }
   const sc = e.target.closest('[data-scope]'); if (sc){ lvrScope = sc.dataset.scope; store.set('pc-lvrScope', lvrScope); renderLvr(); return; }
+  const ag = e.target.closest('[data-age]'); if (ag){ lvrAge = ag.dataset.age; store.set('pc-lvrAge', lvrAge); renderLvr(); return; }
   const m = e.target.closest('[data-lvrmore]'); if (m){ lvrOpen[m.dataset.lvrmore] = !lvrOpen[m.dataset.lvrmore]; renderLvr(); }
 });
 
