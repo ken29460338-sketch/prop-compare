@@ -2039,6 +2039,23 @@ async function loadCommDoors(p, refresh){
     commDoors[k] = {name: j.name, doors: j.doors, at: Date.now(), total: j.total}; store.set('pc-commDoors', commDoors);
   } catch(e){}
 }
+// 同社區：有信義的社區門牌名單時，把這個社區每個門牌（可能跨好幾條路）的成交都找出來
+async function commRows(p, cat, idx){
+  const cd = p.community && commDoors[commKey(p)];
+  if (!cd || !cd.doors || !cd.doors.length) return null;
+  const re = CAT_RE[cat] || /./, want = new Set(cd.doors), dist = commDist(p), roadOf = new Map(), hit = [];
+  const roads = [...new Set(cd.doors.map(d => (d.match(/^(.+?(?:路|街|大道)(?:[一二三四五六七八九]段)?)/) || [])[1]).filter(Boolean))];
+  for (const rd0 of roads){
+    const rd = normRoad(rd0);
+    const town = Object.keys(idx.towns).find(t => t.replace(/區$/, '') === dist && idx.towns[t].includes(rd)) || Object.keys(idx.towns).find(t => idx.towns[t].includes(rd));
+    if (!town) continue;
+    const rows = await lvrRoad(town, rd);
+    for (const r of rows) if (re.test(r[7]) && want.has(doorKey(rd + r[1]))){ hit.push(r); roadOf.set(r, rd); }
+  }
+  if (!hit.length) return null;
+  hit.sort((a, b) => b[0] - a[0]);
+  return {hit, roadOf, how: `${cd.name || p.community}（信義社區門牌 ${cd.doors.length} 個）・${LVR_CAT[cat]}`};
+}
 // 背景查同社區門牌，查到新資料才重畫一次（第一次每個社區約 15～40 秒）
 let commDoorsBusy = false;
 async function bgCommDoors(list, after = () => renderLvr()){
@@ -2107,10 +2124,10 @@ async function renderLvrInner(){
     const town = loc.town && (idx.towns[loc.town] || []).includes(loc.road) ? loc.town : Object.keys(idx.towns).find(t => idx.towns[t].includes(loc.road));
     const rows = town ? await lvrRoad(town, loc.road) : [];
     if (run !== lvrRun) return;
-    const {hit, how} = lvrMatch(p, rows, loc, cat);
+    let {hit, how} = lvrMatch(p, rows, loc, cat); const cr = await commRows(p, cat, idx); if (cr && cr.hit.length >= hit.length){ hit = cr.hit; how = cr.how; }
     const {list: L, label} = lvrWindow(hit);
     if (!L.length){ out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}<p class="msg">${hit.length ? `${label}沒有成交，按「全部」看更早的紀錄（共 ${hit.length} 筆）。` : `實價登錄查無這個社區的成交（${esc(how || loc.road)}）。`}</p></div>`); continue; }
-    out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}${condoTable(p, L.map(r => ({road: loc.road, r})), `${how}｜${label} ${L.length} 筆`)}</div>`);
+    out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}${condoTable(p, L.map(r => ({road: (cr && cr.roadOf.get(r)) || loc.road, r})), `${how}｜${label} ${L.length} 筆`)}</div>`);
   }
   if (run !== lvrRun) return;
   save();
@@ -2189,9 +2206,9 @@ async function quickLvr(){
       if (!loc){ body = '<p class="msg">找不到路名，請改輸入完整地址（例如：西屯區臺灣大道三段76號）。</p>'; break; }
       const town = loc.town && (idx.towns[loc.town] || []).includes(loc.road) ? loc.town : Object.keys(idx.towns).find(x => idx.towns[x].includes(loc.road));
       const rows = town ? await lvrRoad(town, loc.road) : [];
-      const {hit, how} = lvrMatch(p, rows, loc, cat);
+      let {hit, how} = lvrMatch(p, rows, loc, cat); const cr = await commRows(p, cat, idx); if (cr && cr.hit.length >= hit.length){ hit = cr.hit; how = cr.how; }
       const {list: L, label} = lvrWindow(hit);
-      body = L.length ? condoTable(p, L.map(r => ({road: loc.road, r})), `${how}｜${label} ${L.length} 筆`)
+      body = L.length ? condoTable(p, L.map(r => ({road: (cr && cr.roadOf.get(r)) || loc.road, r})), `${how}｜${label} ${L.length} 筆`)
         : `<p class="msg">${hit.length ? `${label}沒有成交，可以改看「全部」（共 ${hit.length} 筆）。` : `實價登錄查無這個社區的成交（${esc(how || loc.road)}）。可以改用「物件周遭」範圍看附近行情。`}</p>`;
     }
     break;
