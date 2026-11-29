@@ -1992,6 +1992,8 @@ function commOf(p, x){
   const r = x.r; if (r[25]) return r[25];
   const no = lvrNo(p.lvrNoS);
   if (p.community && no && normRoad(x.road) === p.lvrRoad && (r[2] || '') === no.lane && r[3] === no.n && r[4] === no.n) return p.community;
+  const cd = p.community && commDoors[commKey(p)];
+  if (cd && cd.doors && cd.doors.includes(doorKey((x.road || '') + r[1]))) return cd.name || p.community;
   return '';
 }
 // 信義官網查到的社區名稱（依門牌，不含樓層）：瀏覽器記住，查不到的同一次開網頁不重查
@@ -2020,6 +2022,37 @@ async function fetchComm(){
       store.set('pc-comm', commCache);
     }
   } finally { commBusy = false; }
+}
+// 同社區門牌：用物件的社區名稱到信義官網實價登錄查近 5 年成交的門牌（中繼服務記 30 天，期滿自動重查）
+const commDoors = store.get('pc-commDoors', {});
+const commDist = p => (splitAddr(p.tourAddr || p.address).dist || '').replace(/區$/, '');
+const commKey = p => commDist(p) + '|' + String(p.community || '').trim();
+async function loadCommDoors(p, refresh){
+  const name = String(p.community || '').trim(), dist = commDist(p);
+  if (!name || !dist || !FETCH_URL) return;
+  const k = commKey(p), c = commDoors[k];
+  if (!refresh && c && Date.now() - (c.at || 0) < 7 * 864e5) return; // 瀏覽器端 7 天內不重問
+  try {
+    const r = await fetch(`${FETCH_URL}commdoors?dist=${encodeURIComponent(dist)}&name=${encodeURIComponent(name)}${refresh ? '&refresh=1' : ''}`, {cache: 'no-store'});
+    if (!r.ok) return;
+    const j = await r.json(); if (!j.doors) return;
+    commDoors[k] = {name: j.name, doors: j.doors, at: Date.now(), total: j.total}; store.set('pc-commDoors', commDoors);
+  } catch(e){}
+}
+// 背景查同社區門牌，查到新資料才重畫一次（第一次每個社區約 15～40 秒）
+let commDoorsBusy = false;
+async function bgCommDoors(list, after = () => renderLvr()){
+  if (commDoorsBusy) return; commDoorsBusy = true;
+  let changed = false;
+  try {
+    for (const p of list){
+      if (!p.community || isLandType(p)) continue;
+      const k = commKey(p), before = JSON.stringify((commDoors[k] || {}).doors || null);
+      await loadCommDoors(p);
+      if (JSON.stringify((commDoors[k] || {}).doors || null) !== before) changed = true;
+    }
+  } finally { commDoorsBusy = false; }
+  if (changed) after();
 }
 const distTag = x => x.dist != null ? ` <small class="msg">約 ${x.dist < 50 ? '50' : Math.round(x.dist / 10) * 10}m</small>` : '';
 function condoTable(p, L, sum){
@@ -2082,7 +2115,7 @@ async function renderLvrInner(){
   if (run !== lvrRun) return;
   save();
   $('lvrList').innerHTML = out.join('');
-  fetchComm();
+  fetchComm(); bgCommDoors(list);
   $('lvrNote').innerHTML = `資料來源：內政部不動產交易實價查詢服務網 Open Data（政府資料開放授權條款），整理至 ${esc(idx.updated || '')}。依房屋類型（住宅大樓、華廈、公寓、透天、店面、辦公大樓、套房、土地，對應實價登錄的建物型態）只比同類型成交；單價＝總價÷總坪數（含車位，和實價登錄網站相同）；扣車單價只有申報時有拆出車位價的才算得出來。紅底「特殊關係交易」＝備註為親友、員工、共有人或其他特殊關係間之交易，價格常偏低，不列入平均與總價區間；※ 為其他備註，滑鼠移上去可看內容。社區比對依門牌或樓高、完工年推定，僅供參考。透天／土地版：土地總坪數＝該筆交易土地移轉總面積（㎡）×0.3025，地坪單價＝總價÷土地總坪數；透天的地坪單價含建物價值；土地面積缺漏顯示「資料不足」、不列入平均。社區名稱：實價登錄的成屋資料沒有社區名稱，這裡用預售屋資料中同門牌的建案名稱（新建案才有），比較中物件的門牌則用信義的社區名稱，查不到顯示「—」。周遭 300／500 公尺：附近道路由 Google 反查取得，成交位置依門牌推估（每條路挑幾個門牌用 Google 定位、其餘依號碼內插），約有 50–100 公尺誤差。`;
 }
 $('lvrSec').addEventListener('change', e => {
@@ -2165,7 +2198,7 @@ async function quickLvr(){
   }
   if (run !== qRun) return;
   $('qOut').innerHTML = head + (body || '<p class="msg">暫時查不到，請再按一次「查行情」。</p>') + '</div>';
-  fetchComm();
+  fetchComm(); if (p.community) bgCommDoors([p], () => quickLvr());
 }
 $('qGo').addEventListener('click', quickLvr);
 $('qAddr').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); quickLvr(); } });
