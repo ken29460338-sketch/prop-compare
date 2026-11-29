@@ -1962,32 +1962,32 @@ async function renderLvrInner(){
     const pick = `<select data-lvrcat="${esc(p.id)}" aria-label="行情版本" style="width:auto;margin-left:8px;font-size:13px;padding:2px 6px">${Object.entries(LVR_CAT).map(([k, v]) => `<option value="${k}" ${k === cat ? 'selected' : ''}>${v}版</option>`).join('')}</select>`;
     const name = esc(p.community || p.title || p.code || '物件') + pick;
     const city = splitAddr(p.tourAddr || p.address).city || cityHint();
-    if (city && !/(臺|台)中/.test(city)){ out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3><p class="msg">目前只整理臺中市的實價登錄資料。</p></div>`); continue; }
+    if (city && !/(臺|台)中/.test(city)){ out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}<p class="msg">目前只整理臺中市的實價登錄資料。</p></div>`); continue; }
     if (lvrScope !== 'comm'){
       $('lvrList').innerHTML = out.join('') + `<p class="msg">正在推估第 ${i + 1} 間周遭成交的位置…（第一次查會比較久，之後會記住）</p>`;
       const res = await lvrRadius(p, cat, idx, +lvrScope, run);
       if (res.stale || run !== lvrRun) return;
       const body = res.msg ? `<p class="msg">${esc(res.msg)}</p>` : !res.rows.length ? `<p class="msg">${esc(res.scope)}：${res.label}查無成交，可以${lvrAge !== 'all' ? '放寬屋齡或' : ''}改看較長的期間。</p>`
         : (cat === 'house' || cat === 'shoph') ? landTable(p, cat, res) : condoTable(p, res.rows, `${res.scope}｜${res.label} ${res.rows.length} 筆`);
-      out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${body}${res.short ? '<p class="msg">附近道路很多，這次只推估了一部分，再按一次範圍按鈕可以補齊。</p>' : ''}</div>`);
+      out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}${body}${res.short ? '<p class="msg">附近道路很多，這次只推估了一部分，再按一次範圍按鈕可以補齊。</p>' : ''}</div>`);
       continue;
     }
     if (cat === 'house' || cat === 'shoph' || cat === 'land'){
       const res = await lvrLandLike(p, cat, idx);
       if (run !== lvrRun) return;
-      out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${res.msg ? `<p class="msg">${esc(res.msg)}</p>` : res.rows.length ? landTable(p, cat, res) : `<p class="msg">${esc(res.scope)}：${res.label}查無成交。</p>`}</div>`);
+      out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}${res.msg ? `<p class="msg">${esc(res.msg)}</p>` : res.rows.length ? landTable(p, cat, res) : `<p class="msg">${esc(res.scope)}：${res.label}查無成交。</p>`}</div>`);
       continue;
     }
     const loc = await lvrLocate(p);
     if (run !== lvrRun) return;
-    if (!loc){ out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3><p class="msg">沒有路名，查不到行情。請在表格或帶看路線補上地址。</p></div>`); continue; }
+    if (!loc){ out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}<p class="msg">沒有路名，查不到行情。請在表格或帶看路線補上地址。</p></div>`); continue; }
     const town = loc.town && (idx.towns[loc.town] || []).includes(loc.road) ? loc.town : Object.keys(idx.towns).find(t => idx.towns[t].includes(loc.road));
     const rows = town ? await lvrRoad(town, loc.road) : [];
     if (run !== lvrRun) return;
     const {hit, how} = lvrMatch(p, rows, loc, cat);
     const {list: L, label} = lvrWindow(hit);
-    if (!L.length){ out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3><p class="msg">${hit.length ? `${label}沒有成交，按「全部」看更早的紀錄（共 ${hit.length} 筆）。` : `實價登錄查無這個社區的成交（${esc(how || loc.road)}）。`}</p></div>`); continue; }
-    out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${condoTable(p, L.map(r => ({road: loc.road, r})), `${how}｜${label} ${L.length} 筆`)}</div>`);
+    if (!L.length){ out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}<p class="msg">${hit.length ? `${label}沒有成交，按「全部」看更早的紀錄（共 ${hit.length} 筆）。` : `實價登錄查無這個社區的成交（${esc(how || loc.road)}）。`}</p></div>`); continue; }
+    out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}${condoTable(p, L.map(r => ({road: loc.road, r})), `${how}｜${label} ${L.length} 筆`)}</div>`);
   }
   if (run !== lvrRun) return;
   save();
@@ -2004,7 +2004,22 @@ $('lvrSec').addEventListener('change', e => {
   const p = props.find(q => q.id === z.dataset.lvrzone); if (!p) return;
   p.lvrZone = z.value; save(); renderLvr();
 });
+// 行情地址：系統抓不到或抓錯時，同仁可以自己輸入地址重新查（和帶看路線的地址同一個，會一起重新定位）
+function lvrAddrRow(p){
+  return `<div class="row" style="gap:8px;align-items:center;margin:2px 0 8px;flex-wrap:wrap"><label class="msg" style="font-size:13px;margin:0" for="la-${esc(p.id)}">行情地址</label><input id="la-${esc(p.id)}" data-lvraddr="${esc(p.id)}" value="${esc(p.tourAddr || p.address || '')}" placeholder="例：台中市西區精誠路332號" style="flex:1;min-width:220px;max-width:420px;font-size:14px;padding:5px 8px"><button class="s" data-lvrgo="${esc(p.id)}" style="font-size:13px">用這個地址重新查</button></div>`;
+}
+async function lvrUseAddr(id){
+  const p = props.find(q => q.id === id), inp = document.querySelector(`[data-lvraddr="${CSS.escape(id)}"]`);
+  if (!p || !inp) return;
+  const v = inp.value.trim(); if (!v){ inp.focus(); return; }
+  p.tourAddr = v; relocateManual(p); isSample = false; save();
+  inp.disabled = true; const btn = document.querySelector(`[data-lvrgo="${CSS.escape(id)}"]`); if (btn){ btn.disabled = true; btn.textContent = '定位中…'; }
+  try { if (typeof renderTour === 'function') renderTour(); drawMap(); await locateAll(false); for (let t = 0; t < 30 && p.lat == null && locating; t++) await sleep(500); } catch(e){}
+  renderLvr();
+}
+$('lvrSec').addEventListener('keydown', e => { const i = e.target.closest('[data-lvraddr]'); if (i && e.key === 'Enter'){ e.preventDefault(); lvrUseAddr(i.dataset.lvraddr); } });
 $('lvrSec').addEventListener('click', e => {
+  const go = e.target.closest('[data-lvrgo]'); if (go){ lvrUseAddr(go.dataset.lvrgo); return; }
   const s = e.target.closest('[data-span]'); if (s){ lvrSpan = s.dataset.span; store.set('pc-lvrSpan', lvrSpan); renderLvr(); return; }
   const sc = e.target.closest('[data-scope]'); if (sc){ lvrScope = sc.dataset.scope; store.set('pc-lvrScope', lvrScope); renderLvr(); return; }
   const ag = e.target.closest('[data-age]'); if (ag){ lvrAge = ag.dataset.age; store.set('pc-lvrAge', lvrAge); renderLvr(); return; }
