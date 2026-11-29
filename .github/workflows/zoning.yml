@@ -26,7 +26,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: 安裝套件
-        run: pip install -q pyshp pyproj shapely
+        run: pip install -q pyshp pyproj shapely py7zr
       - name: 下載並整理
         run: python3 tools/build_zoning.py
       - name: 有變動就提交

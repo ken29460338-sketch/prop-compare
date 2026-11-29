@@ -37,18 +37,22 @@ def download(fid):
     for u in (f'https://drive.usercontent.google.com/download?id={fid}&export=download&confirm=t',
               f'https://drive.google.com/uc?export=download&id={fid}'):
         b, ct = get(u)
-        if b[:2] == b'PK': return b
+        if b[:2] == b'PK' or b[:6] == b"7z\xbc\xaf'\x1c": return b
         m = re.search(rb'name="uuid" value="([^"]+)"', b)
         if m:
             b, ct = get(u + '&uuid=' + m.group(1).decode())
-            if b[:2] == b'PK': return b
+            if b[:2] == b'PK' or b[:6] == b"7z\xbc\xaf'\x1c": return b
         print('非 zip 回應', u, ct, b[:200])
     sys.exit('下載失敗')
 
 def main():
     fid = drive_id(); print('drive id', fid)
-    z = zipfile.ZipFile(io.BytesIO(download(fid)))
+    raw = download(fid)
     tmp = '/tmp/zoning'; shutil.rmtree(tmp, ignore_errors=True)
+    if raw[:2] != b'PK':  # 市府新版是 7z
+        import py7zr
+        with py7zr.SevenZipFile(io.BytesIO(raw)) as sz: sz.extractall(tmp)
+        raw = None
     def unzip(zf, dest):
         for info in zf.infolist():
             raw = info.filename
@@ -63,7 +67,7 @@ def main():
                 unzip(zipfile.ZipFile(io.BytesIO(data)), path[:-4])
             else:
                 open(path, 'wb').write(data)
-    unzip(z, tmp)
+    if raw: unzip(zipfile.ZipFile(io.BytesIO(raw)), tmp)
     listing = [(os.path.relpath(f, tmp), os.path.getsize(f)) for f in glob.glob(tmp + '/**/*', recursive=True) if os.path.isfile(f)]
     print('files', listing[:200])
     shps = sorted([f for f in glob.glob(tmp + '/**/*', recursive=True) if f.lower().endswith('.shp')], key=os.path.getsize, reverse=True)
