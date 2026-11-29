@@ -2005,9 +2005,9 @@ function commTd(p, x){
   if (!(k in commCache) && !commAsked.has(k)) commWant.add(k);
   return `<td data-ck="${esc(k)}"><span class="msg">—</span></td>`;
 }
-let commBusy = false;
+let commBusy = false; const COMM_ON = false; // 信義官網不支援用門牌搜尋，先關閉，避免白白耗用 Firecrawl 額度
 async function fetchComm(){
-  if (commBusy || !commWant.size || !FETCH_URL) return; commBusy = true;
+  if (!COMM_ON || commBusy || !commWant.size || !FETCH_URL) return; commBusy = true;
   try {
     while (commWant.size){
       const ks = [...commWant].slice(0, 8); ks.forEach(k => { commWant.delete(k); commAsked.add(k); });
