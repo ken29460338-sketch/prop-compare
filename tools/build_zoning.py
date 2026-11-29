@@ -103,7 +103,7 @@ def main():
             'sample': [{k: str(v) for k, v in r.record(i).as_dict().items()} for i in range(min(3, len(r)))]}
         if r.shapeType not in (5, 15, 25):
             print('略過非面圖層', s, r.shapeType); continue
-        DROP = re.compile(r'(^|_)ID$|編號|面積|AREA|LEN|SHAPE|OBJECTID|FID|日期|文號|備註|街廓|圖名', re.I)
+        DROP = re.compile(r'(^|_)ID$|編號|面積|AREA|LEN|SHAPE|OBJECTID|FID|日期|文號|備註|街廓|圖名|坐標|座標|計畫案名', re.I)
         n = 0
         for sr in r.iterShapeRecords():
             rec = sr.record.as_dict()
