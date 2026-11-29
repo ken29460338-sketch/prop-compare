@@ -1,0 +1,40 @@
+# 每月 5 日下載臺中市都市計畫圖 GIS（市府開放資料），整理成 data/zoning/ 給網站查使用分區
+name: 更新都市計畫使用分區
+
+on:
+  schedule:
+    - cron: '41 4 5 * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['tools/build_zoning.py', '.github/workflows/zoning.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zoning
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 安裝套件
+        run: pip install -q pyshp pyproj shapely
+      - name: 下載並整理
+        run: python3 tools/build_zoning.py
+      - name: 有變動就提交
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A data/zoning
+          if git diff --cached --quiet; then echo "沒有新資料"; exit 0; fi
+          git commit -q -m "更新都市計畫使用分區 $(date -u +%Y-%m-%d)"
+          git pull --rebase -q origin main
+          git push -q origin HEAD:main

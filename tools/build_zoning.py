@@ -1,0 +1,122 @@
+# 下載臺中市都市計畫圖 GIS（市府開放資料，SHP / TWD67），轉成 WGS84 並切成 0.01 度小格，
+# 給網站用座標查「使用分區、建蔽率」。輸出：data/zoning/attrs.json、meta.json、t/<ix>_<iy>.json
+import io, json, os, re, sys, zipfile, glob, shutil, urllib.request, http.cookiejar
+import shapefile
+from pyproj import Transformer
+from shapely.geometry import shape, box, mapping
+from shapely.validation import make_valid
+
+META_CSV = 'https://newdatacenter.taichung.gov.tw/api/v1/no-auth/resource.download?rid=72a73fc6-33d6-4e13-b185-7c8c7171bbc0'
+FALLBACK_ID = '1MPX328c806JFioMsf7MQoKSca_oCuZ1Z'
+OUT = 'data/zoning'
+CELL = 0.01
+UA = {'User-Agent': 'Mozilla/5.0 prop-compare zoning builder'}
+
+cj = http.cookiejar.CookieJar()
+op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+
+def get(url):
+    r = op.open(urllib.request.Request(url, headers=UA), timeout=300)
+    return r.read(), r.headers.get('Content-Type', '')
+
+def drive_id():
+    try:
+        b, _ = get(META_CSV)
+        m = re.search(r'drive\.google\.com/file/d/([\w-]+)', b.decode('utf-8', 'ignore'))
+        if m: return m.group(1)
+    except Exception as e:
+        print('meta csv 讀取失敗', e)
+    return FALLBACK_ID
+
+def download(fid):
+    for u in (f'https://drive.usercontent.google.com/download?id={fid}&export=download&confirm=t',
+              f'https://drive.google.com/uc?export=download&id={fid}'):
+        b, ct = get(u)
+        if b[:2] == b'PK': return b
+        m = re.search(rb'name="uuid" value="([^"]+)"', b)
+        if m:
+            b, ct = get(u + '&uuid=' + m.group(1).decode())
+            if b[:2] == b'PK': return b
+        print('非 zip 回應', u, ct, b[:200])
+    sys.exit('下載失敗')
+
+def main():
+    fid = drive_id(); print('drive id', fid)
+    z = zipfile.ZipFile(io.BytesIO(download(fid)))
+    tmp = '/tmp/zoning'; shutil.rmtree(tmp, ignore_errors=True); z.extractall(tmp)
+    shps = sorted(glob.glob(tmp + '/**/*.shp', recursive=True), key=os.path.getsize, reverse=True)
+    print('shp 檔', [(os.path.relpath(s, tmp), os.path.getsize(s)) for s in shps])
+    prj = ''
+    for s in shps:
+        p = s[:-4] + '.prj'
+        if os.path.exists(p): prj = open(p, encoding='latin1').read(); break
+    print('prj', prj[:300])
+    # TWD67 TM2（若 prj 寫 TWD97 / 1997 就用 TWD97）
+    if re.search(r'1997|TWD97|TWD_1997', prj):
+        src = '+proj=tmerc +lat_0=0 +lon_0=121 +k=0.9999 +x_0=250000 +y_0=0 +ellps=GRS80 +units=m +no_defs'
+    else:
+        src = ('+proj=tmerc +lat_0=0 +lon_0=121 +k=0.9999 +x_0=250000 +y_0=0 +ellps=aust_SA '
+               '+towgs84=-752,-358,-179,-0.0000011698,0.0000018398,0.0000009822,0.00002329 +units=m +no_defs')
+    tf = Transformer.from_crs(src, 'EPSG:4326', always_xy=True)
+
+    attrs, aidx, tiles, fields_all, samples = [], {}, {}, {}, []
+    for s in shps:
+        enc = 'cp950'
+        cpg = s[:-4] + '.cpg'
+        if os.path.exists(cpg):
+            c = open(cpg).read().strip().lower()
+            if 'utf' in c: enc = 'utf-8'
+        try:
+            r = shapefile.Reader(s, encoding=enc)
+            r.record(0)
+        except Exception:
+            r = shapefile.Reader(s, encoding='utf-8', encodingErrors='replace')
+        if r.shapeType not in (5, 15, 25):
+            print('略過非面圖層', s, r.shapeType); continue
+        names = [f[0] for f in r.fields[1:]]
+        fields_all[os.path.basename(s)] = names
+        n = 0
+        for sr in r.iterShapeRecords():
+            rec = sr.record.as_dict()
+            if len(samples) < 12: samples.append({k: str(v) for k, v in rec.items()})
+            try:
+                g = shape(sr.shape.__geo_interface__)
+            except Exception:
+                continue
+            if g.is_empty: continue
+            from shapely.ops import transform as stf
+            g = stf(lambda x, y, z=None: tf.transform(x, y), g)
+            if not g.is_valid: g = make_valid(g)
+            g = g.simplify(0.00001, preserve_topology=True)
+            key = json.dumps({k: (str(v).strip() if v is not None else '') for k, v in rec.items()}, ensure_ascii=False, sort_keys=True)
+            if key not in aidx:
+                aidx[key] = len(attrs); attrs.append(json.loads(key))
+            ai = aidx[key]
+            x0, y0, x1, y1 = g.bounds
+            for ix in range(int(x0 // CELL), int(x1 // CELL) + 1):
+                for iy in range(int(y0 // CELL), int(y1 // CELL) + 1):
+                    cb = box(ix * CELL, iy * CELL, (ix + 1) * CELL, (iy + 1) * CELL)
+                    c = g.intersection(cb)
+                    if c.is_empty: continue
+                    polys = [c] if c.geom_type == 'Polygon' else [p for p in getattr(c, 'geoms', []) if p.geom_type == 'Polygon']
+                    for p in polys:
+                        if p.area < 1e-10: continue
+                        rings = [[[round(x, 6), round(y, 6)] for x, y in p.exterior.coords]]
+                        rings += [[[round(x, 6), round(y, 6)] for x, y in h.coords] for h in p.interiors]
+                        tiles.setdefault(f'{ix}_{iy}', []).append([ai, rings])
+            n += 1
+        print(os.path.basename(s), '筆數', n)
+
+    shutil.rmtree(OUT, ignore_errors=True); os.makedirs(OUT + '/t')
+    for k, v in tiles.items():
+        with open(f'{OUT}/t/{k}.json', 'w', encoding='utf-8') as f:
+            json.dump(v, f, ensure_ascii=False, separators=(',', ':'))
+    with open(OUT + '/attrs.json', 'w', encoding='utf-8') as f:
+        json.dump(attrs, f, ensure_ascii=False, separators=(',', ':'))
+    with open(OUT + '/meta.json', 'w', encoding='utf-8') as f:
+        json.dump({'cell': CELL, 'drive': fid, 'fields': fields_all, 'samples': samples,
+                   'tiles': len(tiles), 'attrs': len(attrs), 'prj': prj[:300]}, f, ensure_ascii=False, indent=1)
+    print('tiles', len(tiles), 'attrs', len(attrs))
+
+if __name__ == '__main__':
+    main()
