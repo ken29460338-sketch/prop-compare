@@ -1723,7 +1723,7 @@ async function lvrRoad(town, road){
 }
 const spanRange = () => { const m = String(lvrSpan).match(/^r(\d{2,3})-(\d{2,3})$/); return m ? [+m[1], +m[2]] : null; }; // 自訂期間（民國年）
 const rocNow = () => { const d = new Date(); return (d.getFullYear() - 1911) * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
-const lvrDate = v => { const s = String(v); return s.length >= 7 ? `${s.slice(0, -4)}/${s.slice(-4, -2)}/${s.slice(-2)}` : s; };
+const lvrDate = v => { const s = String(v); return s.length >= 7 ? `${s.slice(0, -4)}/${s.slice(-4, -2)}${s.slice(-2) === '00' ? '' : '/' + s.slice(-2)}` : s; }; // 信義資料只有年月（日=00）
 const normRoad = r => String(r || '').replace(/台/g, '臺');
 // 門牌號碼（含巷）：「582」「30巷5」→ {lane:'30巷', n:5}
 function lvrNo(no){ const m = String(no || '').match(/^(?:(\d+巷)(?:(\d+弄))?)?(\d+)/); return m ? {lane: (m[1] || '') + (m[2] || ''), n: +m[3]} : null; }
@@ -1993,7 +1993,7 @@ function commOf(p, x){
   const no = lvrNo(p.lvrNoS);
   if (p.community && no && normRoad(x.road) === p.lvrRoad && (r[2] || '') === no.lane && r[3] === no.n && r[4] === no.n) return p.community;
   const cd = p.community && commDoors[commKey(p)];
-  if (cd && cd.doors && cd.doors.includes(doorKey((x.road || '') + r[1]))) return cd.name || p.community;
+  if (cd && cd.doors && cd.doors.includes(doorKey((x.road || '') + r[1]))) return p.community || cd.name;
   return '';
 }
 // 信義官網查到的社區名稱（依門牌，不含樓層）：瀏覽器記住，查不到的同一次開網頁不重查
@@ -2031,12 +2031,13 @@ async function loadCommDoors(p, refresh){
   const name = String(p.community || '').trim(), dist = commDist(p);
   if (!name || !dist || !FETCH_URL) return;
   const k = commKey(p), c = commDoors[k];
-  if (!refresh && c && Date.now() - (c.at || 0) < 7 * 864e5) return; // 瀏覽器端 7 天內不重問
+  if (!refresh && c && c.trades && Date.now() - (c.at || 0) < 7 * 864e5) return; // 舊格式（沒有成交明細）也重查 // 瀏覽器端 7 天內不重問
   try {
-    const r = await fetch(`${FETCH_URL}commdoors?dist=${encodeURIComponent(dist)}&name=${encodeURIComponent(name)}${refresh ? '&refresh=1' : ''}`, {cache: 'no-store'});
+    const dk = [doorKey((p.lvrRoad || '') + (p.lvrNoS || '')), doorKey(p.geoAddr || ''), doorKey(p.tourAddr || p.address || '')].find(x => /號$/.test(x) && /[路街道]/.test(x)) || '';
+    const r = await fetch(`${FETCH_URL}commdoors?dist=${encodeURIComponent(dist)}&name=${encodeURIComponent(name)}${dk ? '&door=' + encodeURIComponent(dk) : ''}${refresh ? '&refresh=1' : ''}`, {cache: 'no-store'});
     if (!r.ok) return;
     const j = await r.json(); if (!j.doors) return;
-    commDoors[k] = {name: j.name, doors: j.doors, at: Date.now(), total: j.total}; store.set('pc-commDoors', commDoors);
+    commDoors[k] = {name: j.name, doors: j.doors, trades: j.trades || [], at: Date.now(), total: j.total}; store.set('pc-commDoors', commDoors);
   } catch(e){}
 }
 // 同社區：有信義的社區門牌名單時，把這個社區每個門牌（可能跨好幾條路）的成交都找出來
@@ -2055,9 +2056,28 @@ async function commRows(p, cat, idx){
       for (const r of rows) if (re.test(r[7]) && want.has(doorKey(base + r[1]))){ hit.push(r); roadOf.set(r, base); }
     }
   }
+  // 補上信義實價登錄頁有、但內政部本期資料還沒收錄的成交（內政部只提供最新一批，中間幾批要等季資料）
+  const have = hit.map(r => ({k: doorKey(roadOf.get(r) + r[1]), p: r[8], m: Math.floor(r[0] / 100)}));
+  const tmap = {'公寓': '公寓', '別墅/透天': '透天厝', '辦公': '辦公商業大樓', '套房': '套房', '店面': '店面'};
+  for (const t of (cd.trades || [])){
+    const k = doorKey(t.a); if (!want.has(k)) continue;
+    const ym = t.d, mm = Math.floor(ym / 100) * 12 + ym % 100;
+    if (have.some(h => h.k === k && Math.abs(h.p - t.p) < 1 && Math.abs((Math.floor(h.m / 100) * 12 + h.m % 100) - mm) <= 2)) continue;
+    const type = t.t === '大樓' ? (+t.tf >= 11 ? '住宅大樓' : '華廈') : (tmap[t.t] || t.t || '');
+    if (!re.test(type)) continue;
+    const rd = (k.match(/^(.+?(?:路|街|大道)(?:[一二三四五六七八九]段)?)/) || [])[1] || '';
+    const full = String(t.a).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248)).replace(/臺/g, '台').replace(/^台中[市縣]/, '').replace(/^.{1,3}區/, '').replace(/(\d)段/, (m, d) => '〇一二三四五六七八九'[d] + '段');
+    const tail = full.startsWith(rd) ? full.slice(rd.length) : full;
+    const np = t.pp && t.pr && t.b > t.pr ? (t.p - t.pp) / (t.b - t.pr) : null;
+    const age = isFinite(t.age) ? t.age : null;
+    const r = [ym * 100, tail, '', null, null, (t.f || '') + '層', +t.tf || null, type, t.p, t.u || (t.b ? t.p / t.b : null), np, t.b, null, age, age != null ? Math.round(Math.floor(ym / 100) - age) : null, t.lay || '', t.park ? '有車位' : '', t.pp || null, t.sp || '', null, null, '', null, '', '', ''];
+    r[26] = 'sinyi';
+    hit.push(r); roadOf.set(r, normRoad(rd));
+  }
   if (!hit.length) return null;
   hit.sort((a, b) => b[0] - a[0]);
-  return {hit, roadOf, how: `${cd.name || p.community}（信義社區門牌 ${cd.doors.length} 個）・${LVR_CAT[cat]}`};
+  const alias = cd.name && cd.name.replace(/\s/g, '') !== String(p.community).replace(/\s/g, '') ? `，信義稱「${cd.name}」` : '';
+  return {hit, roadOf, how: `${p.community}（信義社區門牌 ${cd.doors.length} 個${alias}）・${LVR_CAT[cat]}`};
 }
 // 背景查同社區門牌，查到新資料才重畫一次（第一次每個社區約 15～40 秒）
 let commDoorsBusy = false;
@@ -2082,7 +2102,7 @@ function condoTable(p, L, sum){
   const avg = mean(base.map(x => x.r[9]).filter(v => v)), np = base.map(x => x.r[10]).filter(v => v), avgNp = np.length >= 2 ? mean(np) : null, prices = base.map(x => x.r[8]);
   return `<p class="sumline">${esc(sum)}，平均單價 <b>${avg ? f2(avg) : '—'}</b> 萬/坪${avgNp ? `（有拆車位價的 ${np.length} 筆，扣車均價 ${f2(avgNp)}）` : ''}，總價 ${Math.min(...prices).toLocaleString()}–${Math.max(...prices).toLocaleString()} 萬${rel && N.length ? `｜<span style="color:#c8371e">已排除 ${rel} 筆特殊關係交易（紅底）不列入平均與總價區間</span>` : ''}</p>
     <div class="scroll"><table><thead><tr><th>交易日期</th><th>門牌</th><th>社區名稱</th><th>樓別/樓高</th><th>總價(萬)</th><th>單價(萬/坪)</th><th>扣車單價</th><th>總坪數</th><th>主建物占比</th><th>格局</th><th>屋齡</th><th>車位</th></tr></thead><tbody>
-    ${show.map(x => { const r = x.r; return `<tr class="${isRel(r) ? 'rel' : ''}"><td>${lvrDate(r[0])}</td><td class="l">${esc(x.road + r[1])}${noteTag(r)}${relTag(r)}${distTag(x)}</td>${commTd(p, x)}<td>${esc(String(r[5]).replace('層', ''))}/${r[6] || '—'}</td><td>${r[8].toLocaleString()}</td><td>${r[9] != null ? f2(r[9]) : '—'}</td><td>${r[10] != null ? f2(r[10]) : '—'}</td><td>${f2(r[11])}</td><td>${r[12] != null ? r[12] + '%' : '—'}</td><td>${esc(r[15])}</td><td>${r[13] != null ? r[13] : '—'}</td><td>${r[16] ? esc(r[16]) + (r[17] ? ` ${r[17]}萬` : '') : '—'}</td></tr>`; }).join('')}
+    ${show.map(x => { const r = x.r; return `<tr class="${isRel(r) ? 'rel' : ''}"><td>${lvrDate(r[0])}</td><td class="l">${esc(x.road + r[1])}${noteTag(r)}${relTag(r)}${distTag(x)}${r[26] === 'sinyi' ? ' <small class="msg" title="內政部開放資料（本期）尚未收錄，資料來自信義房屋實價登錄頁">信義</small>' : ''}</td>${commTd(p, x)}<td>${esc(String(r[5]).replace('層', ''))}/${r[6] || '—'}</td><td>${r[8].toLocaleString()}</td><td>${r[9] != null ? f2(r[9]) : '—'}</td><td>${r[10] != null ? f2(r[10]) : '—'}</td><td>${f2(r[11])}</td><td>${r[12] != null ? r[12] + '%' : '—'}</td><td>${esc(r[15])}</td><td>${r[13] != null ? r[13] : '—'}</td><td>${r[16] ? esc(r[16]) + (r[17] ? ` ${r[17]}萬` : '') : '—'}</td></tr>`; }).join('')}
     </tbody></table></div>
     ${L.length > 8 ? `<button class="s" data-lvrmore="${esc(p.id)}" style="margin-top:6px">${lvrOpen[p.id] ? '收合' : `顯示全部 ${L.length} 筆`}</button>` : ''}`;
 }
