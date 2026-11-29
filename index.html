@@ -461,6 +461,13 @@ let fontScale = store.get('pc-fs', 1.3); // 比較表內容字體倍率（總價
 let lastCanvas = null, replaceMode = false;
 
 // 公設比（扣車位）＝（登記坪數－車位坪數－主建物－附屬建物）÷（登記坪數－車位坪數）×100%；資料不足或透天／土地就不顯示
+// 信義的車位寫法：「2個坡道平面(車位總價：340萬)」→「2個坡道平面」；只有 1 個時省略「1個」（坡道平面）
+function parkLabel(t){
+  let x = String(t || '').replace(/[（(][^)）]*[)）]/g, '').trim();
+  const ns = (x.match(/\d+(?=個)/g) || []).map(Number);
+  if (!ns.some(n => n > 1)) x = x.replace(/(^|[、,，])\s*1個/g, '$1');
+  return x.trim() || '有';
+}
 function pubRatio(p){
   if (isLandType(p)) return null;
   const a = num(p.area), m = num(p.mainArea), b = num(p.balcony) || 0, pt = String(p.parkType || '').trim();
@@ -1525,7 +1532,7 @@ function applyOfficial(p, d){
     mainArea: area('主建物'), balcony: area('陽台'), parkArea: area('停車'), landArea: num(d.areaLand),
     landUnit: /萬/.test(S(d.landUniprice)) ? num((S(d.landUniprice).match(/([\d,.]+)/) || [])[1]) : null,
     // 官網車位欄可能寫成「1個坡道平面(車位總價：200萬)」，類型和價格要拆開
-    parkType: d.isParking ? (S(d.parking).replace(/^\d+個/, '').replace(/[（(][^)）]*[)）]/g, '').trim() || '有') : '無',
+    parkType: d.isParking ? parkLabel(S(d.parking)) : '無',
     parkPrice: num((S(d.parking).match(/([\d,.]+)\s*萬/) || (S(d.parkPriceSource) + S(d.uniPrice)).match(/車位[^\d]*([\d,.]+)\s*萬/) || [])[1]),
     age: num(d.age), floor: d.floor ? `${S(d.floor)}樓/${S(d.floors)}樓` : '', layout: S(d.totalLayout || d.layout),
     direction: S(d.buildingFront), guard: S(d.hasmanager), mgmtFee: num((S(d.monthlyFee).match(/([\d,]+)\s*元/) || [])[1]),
