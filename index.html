@@ -366,7 +366,7 @@ const FIELD = {
   title:{l:'案名'}, community:{l:'社區'}, area:{l:'登記坪數',n:1}, mainArea:{l:'主建物',n:1}, balcony:{l:'陽台',n:1},
   layout:{l:'格局',ph:'3房2廳2衛'}, builtDate:{l:'完成日',ph:'2016/05'}, age:{l:'屋齡(年)',n:1}, floor:{l:'樓層',ph:'8樓/12樓'},
   unitsPerFloor:{l:'該層戶數',n:1}, units:{l:'總戶數',n:1}, parkType:{l:'車位類型',ph:'坡道平面／無'}, parkArea:{l:'車位坪數',n:1},
-  parkPrice:{l:'車位價(萬)',n:1}, parkNo:{l:'車位編號',ph:'B2-68、B2-69'}, landArea:{l:'土地坪數',n:1}, landUnit:{l:'地坪單價(萬)',n:1,ph:'空白＝自動計算'}, roadWidth:{l:'路寬',ph:'8米'}, elevators:{l:'電梯(部)',n:1}, guard:{l:'警衛',ph:'全天候'}, mgmtFee:{l:'管理費(元/月)',n:1}, address:{l:'地址'},
+  parkPrice:{l:'車位價(萬)',n:1}, parkNo:{l:'車位編號',ph:'B2-68、B2-69'}, landArea:{l:'土地坪數',n:1}, landSect:{l:'地段',ph:'例：土庫段'}, landNo:{l:'地號',ph:'例：61'}, landUnit:{l:'地坪單價(萬)',n:1,ph:'空白＝自動計算'}, roadWidth:{l:'路寬',ph:'8米'}, elevators:{l:'電梯(部)',n:1}, guard:{l:'警衛',ph:'全天候'}, mgmtFee:{l:'管理費(元/月)',n:1}, address:{l:'地址'},
   direction:{l:'朝向'}, memo:{l:'備註'}, price:{l:'總價(萬)',n:1}, ptype:{l:'房屋類型',ph:'住宅大樓／華廈／公寓／透天／店面（大樓）／店面（透天）／辦公大樓／套房／土地'}
 };
 const nf = v => String(Math.round(v * 100) / 100);
@@ -380,6 +380,7 @@ const ROWS = [
     sub:p => { const m = num(p.mainArea), b = num(p.balcony); return (m == null && b == null) ? '' : `主${nf(m||0)}坪 + 陽台${nf(b||0)}坪`; }},
   {k:'pubRatio', l:'公設比', f:['area','mainArea','balcony','parkArea'], icon:'plan', show:p => { const r = pubRatio(p); return r == null ? '' : `約${r.toFixed(2)}%`; },
     sub:p => { const r = pubRatio(p); return r != null && num(p.parkArea) > 0 ? '（扣車位）' : ''; }},
+  {k:'landLot', l:'地段地號', f:['landSect','landNo'], icon:'land', show:p => p.landSect ? `${p.landSect}${p.landNo ? ' ' + p.landNo + ' 地號' : ''}` : ''},
   {k:'land', l:'土地登記坪數', f:['landArea'], icon:'land', show:p => num(p.landArea) != null ? `約${nf(num(p.landArea))}坪` : ''},
   {k:'landUnit', l:'地坪單價', f:['landUnit','landArea'], icon:'calc', show:p => {
     // 有手填就用手填，否則用 總價 ÷ 土地登記坪數
@@ -432,7 +433,7 @@ const ICONS = {
 };
 const iconSvg = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k] || ''}"/></svg>`;
 const SORTS = [['unit','扣車單價'],['price','總價'],['withPark','平均單價'],['area','登記坪數'],['age','屋齡'],['mgmtFee','管理費']];
-const DEFAULT_HIDE = ['direction','memo','title','land','landUnit','road','ptype','pubRatio'];
+const DEFAULT_HIDE = ['direction','memo','title','land','landUnit','road','ptype','pubRatio','landLot'];
 
 const SAMPLE = [
   {id:'s1',code:'範例1',title:'園道景觀三房平車',address:'台中市南區忠明南路',price:2180,origPrice:2380,area:56.2,mainArea:27.23,age:13.1,floor:'10樓/15樓',layout:'3房2廳2衛',parkType:'坡道平面',parkArea:9.01,parkPrice:250,mgmtFee:2845,elevator:'有'},
@@ -449,6 +450,7 @@ let hide = store.get('pc-hide3', DEFAULT_HIDE);
 if (!store.get('pc-hideV4', false)){ hide = [...new Set([...hide, 'land', 'landUnit', 'road'])]; store.set('pc-hide3', hide); store.set('pc-hideV4', true); }
 if (!store.get('pc-hideV5', false)){ hide = [...new Set([...hide, 'ptype'])]; store.set('pc-hide3', hide); store.set('pc-hideV5', true); } // 房屋類型預設隱藏
 if (!store.get('pc-hideV6', false)){ hide = [...new Set([...hide, 'pubRatio'])]; store.set('pc-hide3', hide); store.set('pc-hideV6', true); } // 公設比預設隱藏
+if (!store.get('pc-hideV7', false)){ hide = [...new Set([...hide, 'landLot'])]; store.set('pc-hide3', hide); store.set('pc-hideV7', true); } // 地段地號預設隱藏（土地物件可點開）
 let sortKey = 'unit', sortAsc = true;
 let fontScale = store.get('pc-fs', 1.3); // 比較表內容字體倍率（總價列不受影響）
 let lastCanvas = null, replaceMode = false;
@@ -478,6 +480,7 @@ function calc(p){
 }
 
 // ---- parse pasted listing messages ----
+const toHalfW = s => String(s || '').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248)).replace(/－/g, '-');
 function parseText(t){
   t = String(t || '').replace(/\r/g,'');
   let blocks = t.split(/(?=推薦[:：])|(?=^\s*[【\[])/m).map(s => s.trim()).filter(Boolean);
@@ -494,6 +497,11 @@ function parseText(t){
     let title = tm ? tm[1].trim().replace(/^(?:【[^】]*】|專任|\s)+/, '').replace(/^專任/, '') : '';
     const after = tm ? b.slice(tm.index + tm[0].length) : '';
     let address = ((after.match(/^\s*([^\s，,]+?)(?=\s|登記|總價|$)/) || [])[1] || '').replace(/^[\]】]+/, '');
+    // 土地：訊息常寫「台中市西區土庫段61地號」或「忠明南路６１地號」，抓出地段地號，地址只留路名
+    const lm = toHalfW(b).match(/(?:(?:臺|台)中市)?([^\s\d，,:：]{1,3}區)?\s*([^\s\d，,:：區]{1,8}段)\s*(\d+(?:[-之]\d+)?)\s*地號/);
+    let landSect = '', landNo = '', landDist = '';
+    if (lm){ landDist = lm[1] || ''; landSect = lm[2]; landNo = lm[3].replace('之', '-'); }
+    if (/地號/.test(address)) address = toHalfW(address).replace(/\d+(?:[-之]\d+)?地號$/, '');
     const p = {
       id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), code, title, address, price, origPrice: price,
       area: num(g(/(?:登記坪數|登記建坪|建坪|總坪數|坪數)[:：]?\s*約?\s*([\d.]+)\s*坪/)),
@@ -508,6 +516,8 @@ function parseText(t){
       parkType: /無車位|不含車位/.test(b) ? '無' : (/車位|平車|機械車|附車|坡平|坡機/.test(title + b.slice(0,80)) ? '有' : ''),
       url: isCode(code) ? 'https://www.sinyi.com.tw/buy/house/' + code : ''
     };
+    if (landSect){ p.landSect = landSect; p.landNo = landNo; if (landDist && !/區/.test(address)) p.landDist = landDist; }
+    if (landSect || /建地|土地|農地|地號/.test(title + ' ' + b.slice(0, 120)) && !/透天|別墅|店面|大樓|華廈|公寓|套房/.test(title)) p.ptype = '土地';
     out.push(p);
   }
   return out;
@@ -1208,7 +1218,7 @@ $('shImg').addEventListener('click', async () => {
 });
 
 // ---- share link: whole report packed into the URL hash ----
-const KEEP = ['landArea','landUnit','roadWidth','parkNo','elevators','balcony','guard','unitsPerFloor','layoutImage','lat','lng','code','title','community','address','price','origPrice','area','mainArea','age','floor','layout','direction','parkType','parkArea','parkPrice','parkEst','mgmtFee','units','elevator','builtDate','parkNo','memo','url'];
+const KEEP = ['landSect','landNo','landDist','landArea','landUnit','roadWidth','parkNo','elevators','balcony','guard','unitsPerFloor','layoutImage','lat','lng','code','title','community','address','price','origPrice','area','mainArea','age','floor','layout','direction','parkType','parkArea','parkPrice','parkEst','mgmtFee','units','elevator','builtDate','parkNo','memo','url'];
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
 async function pack(obj){
@@ -1507,8 +1517,9 @@ function applyOfficial(p, d){
     parkPrice: num((S(d.parking).match(/([\d,.]+)\s*萬/) || (S(d.parkPriceSource) + S(d.uniPrice)).match(/車位[^\d]*([\d,.]+)\s*萬/) || [])[1]),
     age: num(d.age), floor: d.floor ? `${S(d.floor)}樓/${S(d.floors)}樓` : '', layout: S(d.totalLayout || d.layout),
     direction: S(d.buildingFront), guard: S(d.hasmanager), mgmtFee: num((S(d.monthlyFee).match(/([\d,]+)\s*元/) || [])[1]),
-    lat: num(d.latitude), lng: num(d.longitude), layoutImage: S(d.layoutImage)
+    lat: num(d.latitude), lng: num(d.longitude), layoutImage: S(d.layoutImage), isLand: +d.objectType === 3
   } : d;
+  if (v.isLand && !p.ptype) p.ptype = '土地'; // 信義官網物件類型 3＝土地
   if (num(v.price)) { p.price = num(v.price); if (num(v.origPrice)) p.origPrice = num(v.origPrice); }
   for (const k of ['area','mainArea','balcony','age','parkArea','mgmtFee','landArea']) if (num(v[k]) != null) p[k] = num(v[k]);
   if (num(v.landUnit) != null && num(p.landUnit) == null) p.landUnit = num(v.landUnit);
@@ -1889,7 +1900,7 @@ function lvrSpanPick0(list, min){ // 依目前期間設定挑資料；自動模�
 // 透天／土地：先找同路段同類別，不足 3 筆再擴大到同區域同類別
 async function lvrLandLike(p, cat, idx){
   const a = splitAddr(p.tourAddr || p.address), road = normRoad(a.road);
-  let town = a.dist && idx.towns[a.dist] ? a.dist : (road && Object.keys(idx.towns).find(t => idx.towns[t].includes(road))) || a.dist;
+  let town = a.dist && idx.towns[a.dist] ? a.dist : p.landDist && idx.towns[p.landDist] ? p.landDist : (road && Object.keys(idx.towns).find(t => idx.towns[t].includes(road))) || a.dist;
   if (!town) return {msg: '沒有行政區，查不到行情。請補上地址（例：台中市南屯區…）。'};
   if (cat === 'shoph'){ // 透天店面：同路段店面（沒有整區店面檔，案例不足時建議改看周遭範圍）
     const same = road && (idx.towns[town] || []).includes(road) ? (await lvrRoad(town, road)).filter(r => /店面/.test(r[7])) : [];
@@ -1908,9 +1919,20 @@ async function lvrLandLike(p, cat, idx){
   const lands = await lvrFile(town, '_土地'), zk = r => r[24] || '未登載';
   const zones = Object.entries(lands.reduce((m, r) => (m[zk(r)] = (m[zk(r)] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1]);
   const z = p.lvrZone && zones.some(([k]) => k === p.lvrZone) ? p.lvrZone : '';
-  const w = lvrSpanPick(z ? lands.filter(r => zk(r) === z) : lands, 3);
+  const zf = list => z ? list.filter(r => zk(r) === z) : list, zt = z ? `・使用分區「${z}」` : '・不分使用分區';
+  // 有地段：先比同地段（實價登錄的土地資料都有地段，最準），不足 3 筆再擴大到同區域
+  const sn = t => toHalfW(t).replace(/\s/g, '').replace(/臺/g, '台');
+  if (p.landSect){
+    const same = zf(lands.filter(r => sn(r[23]) === sn(p.landSect)));
+    const ws = lvrSpanPick(same, 3);
+    if (ws.list.length >= 3) return {rows: ws.list.map(r => ({road: '', r})), label: ws.label, zones, zone: z, scope: `同地段（${p.landSect}）純土地${zt}`, town};
+    const w = lvrSpanPick(zf(lands), 3), mine = new Set(same);
+    const rows = w.list.map(r => ({road: '', r})).sort((x, y) => mine.has(y.r) - mine.has(x.r) || y.r[0] - x.r[0]);
+    return {rows, label: w.label, zones, zone: z, scope: `同區域（${town}）純土地${zt}（${p.landSect}只有 ${ws.list.length} 筆，已擴大到同區域，同地段排在前面）`, town};
+  }
+  const w = lvrSpanPick(zf(lands), 3);
   return {rows: w.list.map(r => ({road: '', r})), label: w.label, zones, zone: z,
-    scope: `同區域（${town}）純土地${z ? `・使用分區「${z}」` : '・不分使用分區'}`, town};
+    scope: `同區域（${town}）純土地${zt}`, town};
 }
 function landTable(p, cat, res){
   const L = res.rows, show = lvrOpen[p.id] ? L : L.slice(0, 8);
