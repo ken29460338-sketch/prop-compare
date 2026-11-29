@@ -317,6 +317,7 @@ button.sec{background:var(--panel);border-color:var(--rule)}
         <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
           <label style="font-size:14px">車程每日上限 <input id="gRouteMax" type="number" min="0" max="400" step="10" style="width:90px"> 次</label>
           <label style="font-size:14px">定位每日上限 <input id="gGeoMax" type="number" min="0" max="3000" step="100" style="width:100px"> 次</label>
+          <label style="font-size:14px">Firecrawl 每日上限 <input id="gFcMax" type="number" min="0" max="3000" step="10" style="width:90px"> 點</label>
           <button class="sec" id="gSave">儲存上限</button>
         </div>
         <p class="msg" style="font-size:12px;margin:6px 0 0">每月另有固定上限：車程 4,900 次、定位 9,000 次（都在 Google 每月免費額度內），每日上限怎麼調都不會超過。所有同仁共用同一份額度，次數每天 0 點（台灣時間）重算。</p>
@@ -1194,7 +1195,7 @@ $('cpImg').addEventListener('click', async () => {
   try { await navigator.clipboard.write([new ClipboardItem({'image/png': blobOf(one)})]); $('omsg').textContent = pages.length > 1 ? `已把 ${pages.length} 頁接成一張長圖複製，可以直接貼到 LINE。` : '圖片已複製，可以直接貼到 LINE。'; }
   catch(e){ $('omsg').textContent = '這個瀏覽器不允許複製圖片，請改用下載圖片。'; }
 });
-// ---- Google 用量：顯示今日／本月使用次數與剩餘次數，可以調整每日上限 ----
+// ---- 用量：Google（車程、定位）和 Firecrawl（讀信義官網）今日／本月使用量與剩餘，可以調整每日上限 ----
 let usageT = null;
 const scheduleUsage = () => { clearTimeout(usageT); usageT = setTimeout(loadUsage, 2500); };
 function showUsage(u){
@@ -1204,13 +1205,19 @@ function showUsage(u){
   $('gUseBody').innerHTML = `車程（Google 即時路況）：今日已用 <b>${r.today}</b> 次，剩 <b>${left(r.today, r.daily)}</b> 次；本月已用 ${r.month.toLocaleString()}／${r.monthly.toLocaleString()} 次<br>定位（地址、周遭行情）：今日已用 <b>${g.today}</b> 次，剩 <b>${left(g.today, g.daily)}</b> 次；本月已用 ${g.month.toLocaleString()}／${g.monthly.toLocaleString()} 次<br><small>超過上限時，車程會自動改用估算、定位會改用 OpenStreetMap，網站照常可以用。</small>`;
   if (document.activeElement !== $('gRouteMax')) $('gRouteMax').value = r.daily;
   if (document.activeElement !== $('gGeoMax')) $('gGeoMax').value = g.daily;
+  const f = u.fc; if (f){
+    const rem = f.remaining == null ? '—' : Number(f.remaining).toLocaleString();
+    $('gUseSum').textContent += `｜Firecrawl 剩 ${rem} 點（今日 ${f.today}／${f.daily}）`;
+    $('gUseBody').innerHTML += `<br>Firecrawl（讀信義官網）：帳號剩餘 <b>${rem}</b> 點；今日已用 <b>${f.today}</b> 點，每日上限 ${f.daily} 點<br><small>超過每日上限時只暫停「背景查社區、社區名稱搜尋」，貼物件讀官網照常；讀過的物件記 1 天、查過的社區記 30 天，大家共用不再花點數。</small>`;
+    if (document.activeElement !== $('gFcMax')) $('gFcMax').value = f.daily;
+  }
 }
 async function loadUsage(){
   if (!FETCH_URL) return;
   try { const r = await fetch(FETCH_URL + 'usage', {cache: 'no-store'}); if (r.ok) showUsage(await r.json()); } catch(e){}
 }
 $('gSave').addEventListener('click', async () => {
-  const body = JSON.stringify({routeDaily: num($('gRouteMax').value), geoDaily: num($('gGeoMax').value)});
+  const body = JSON.stringify({routeDaily: num($('gRouteMax').value), geoDaily: num($('gGeoMax').value), fcDaily: num($('gFcMax').value)});
   try {
     const r = await fetch(FETCH_URL + 'usage', {method: 'POST', headers: {'content-type': 'text/plain'}, body});
     if (!r.ok) throw new Error(r.status);
@@ -2144,7 +2151,7 @@ async function loadCommDoors(p, refresh){
     if (local){ p.community = local[1].name; p.commAuto = true; commDoors[commKey(p)] = local[1]; if (p.id !== 'quick'){ isSample = false; save(); } return; }
     const dkey = dist + '|@' + dk, c0 = commDoors[dkey];
     let j = c0 && Date.now() - (c0.at || 0) < (c0.name ? 7 * 864e5 : 36e5) ? c0 : null; // 查不到的只記 1 小時，之後再試
-    if (!j){ try { const r = await fetch(`${FETCH_URL}commdoors?dist=${encodeURIComponent(dist)}&door=${encodeURIComponent(dk)}`, {cache: 'no-store'}); if (r.ok) j = await r.json(); } catch(e){} if (j){ j = {name: j.name, doors: j.doors || [], trades: j.trades || [], at: Date.now(), total: j.total}; commDoors[dkey] = j; store.set('pc-commDoors', commDoors); } }
+    if (!j){ try { const r = await fetch(`${FETCH_URL}commdoors?dist=${encodeURIComponent(dist)}&door=${encodeURIComponent(dk)}`, {cache: 'no-store'}); if (r.ok) j = await r.json(); } catch(e){} if (j && (j.limited || j.error)) j = null; /* 今日點數上限：不要記成「查無社區」 */ if (j){ j = {name: j.name, doors: j.doors || [], trades: j.trades || [], at: Date.now(), total: j.total}; commDoors[dkey] = j; store.set('pc-commDoors', commDoors); } }
     if (j && j.name && j.doors && j.doors.length){ p.community = j.name; p.commAuto = true; commDoors[commKey(p)] = j; store.set('pc-commDoors', commDoors); if (p.id !== 'quick'){ isSample = false; save(); } }
     return;
   }
