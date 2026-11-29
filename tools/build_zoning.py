@@ -89,10 +89,12 @@ def main():
             r.record(0)
         except Exception:
             r = shapefile.Reader(s, encoding='utf-8', encodingErrors='replace')
+        names = [f[0] for f in r.fields[1:]]
+        fields_all[os.path.basename(s)] = {'type': r.shapeType, 'n': len(r), 'fields': names,
+            'sample': [{k: str(v) for k, v in r.record(i).as_dict().items()} for i in range(min(3, len(r)))]}
         if r.shapeType not in (5, 15, 25):
             print('略過非面圖層', s, r.shapeType); continue
-        names = [f[0] for f in r.fields[1:]]
-        fields_all[os.path.basename(s)] = names
+        DROP = re.compile(r'(^|_)ID$|面積|AREA|LEN|SHAPE|OBJECTID|FID', re.I)
         n = 0
         for sr in r.iterShapeRecords():
             rec = sr.record.as_dict()
@@ -106,7 +108,7 @@ def main():
             g = stf(lambda x, y, z=None: tf.transform(x, y), g)
             if not g.is_valid: g = make_valid(g)
             g = g.simplify(0.00001, preserve_topology=True)
-            key = json.dumps({k: (str(v).strip() if v is not None else '') for k, v in rec.items()}, ensure_ascii=False, sort_keys=True)
+            key = json.dumps({k: (str(v).strip() if v is not None else '') for k, v in rec.items() if not DROP.search(k)}, ensure_ascii=False, sort_keys=True)
             if key not in aidx:
                 aidx[key] = len(attrs); attrs.append(json.loads(key))
             ai = aidx[key]
