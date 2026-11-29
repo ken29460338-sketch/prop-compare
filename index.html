@@ -2039,11 +2039,18 @@ const commDist = p => (splitAddr(p.tourAddr || p.address).dist || '').replace(/�
 const commKey = p => commDist(p) + '|' + String(p.community || '').trim();
 async function loadCommDoors(p, refresh){
   const name = String(p.community || '').trim(), dist = commDist(p);
-  if (!name || !dist || !FETCH_URL) return;
+  const dk = [doorKey((p.lvrRoad || '') + (p.lvrNoS || '')), p.lvrGuessDoor || '', doorKey(p.geoAddr || ''), doorKey(p.tourAddr || p.address || '')].find(x => /號$/.test(x) && /[路街道]/.test(x)) || '';
+  if ((!name && !dk) || !dist || !FETCH_URL) return;
+  if (!name){ // 沒有社區名稱：用門牌去信義找出這棟的社區，找到就當成這間的社區
+    const dkey = dist + '|@' + dk, c0 = commDoors[dkey];
+    let j = c0 && Date.now() - (c0.at || 0) < 7 * 864e5 ? c0 : null;
+    if (!j){ try { const r = await fetch(`${FETCH_URL}commdoors?dist=${encodeURIComponent(dist)}&door=${encodeURIComponent(dk)}`, {cache: 'no-store'}); if (r.ok) j = await r.json(); } catch(e){} if (j){ j = {name: j.name, doors: j.doors || [], trades: j.trades || [], at: Date.now(), total: j.total}; commDoors[dkey] = j; store.set('pc-commDoors', commDoors); } }
+    if (j && j.name && j.doors && j.doors.length){ p.community = j.name; p.commAuto = true; commDoors[commKey(p)] = j; store.set('pc-commDoors', commDoors); if (p.id !== 'quick'){ isSample = false; save(); } }
+    return;
+  }
   const k = commKey(p), c = commDoors[k];
   if (!refresh && c && c.trades && Date.now() - (c.at || 0) < 7 * 864e5) return; // 舊格式（沒有成交明細）也重查 // 瀏覽器端 7 天內不重問
   try {
-    const dk = [doorKey((p.lvrRoad || '') + (p.lvrNoS || '')), doorKey(p.geoAddr || ''), doorKey(p.tourAddr || p.address || '')].find(x => /號$/.test(x) && /[路街道]/.test(x)) || '';
     const r = await fetch(`${FETCH_URL}commdoors?dist=${encodeURIComponent(dist)}&name=${encodeURIComponent(name)}${dk ? '&door=' + encodeURIComponent(dk) : ''}${refresh ? '&refresh=1' : ''}`, {cache: 'no-store'});
     if (!r.ok) return;
     const j = await r.json(); if (!j.doors) return;
@@ -2096,10 +2103,10 @@ async function bgCommDoors(list, after = () => renderLvr()){
   let changed = false;
   try {
     for (const p of list){
-      if (!p.community || isLandType(p)) continue;
-      const k = commKey(p), before = JSON.stringify((commDoors[k] || {}).doors || null);
+      if (isLandType(p)) continue;
+      const before = (p.community || '') + JSON.stringify((commDoors[commKey(p)] || {}).doors || null);
       await loadCommDoors(p);
-      if (JSON.stringify((commDoors[k] || {}).doors || null) !== before) changed = true;
+      if ((p.community || '') + JSON.stringify((commDoors[commKey(p)] || {}).doors || null) !== before) changed = true;
     }
   } finally { commDoorsBusy = false; }
   if (changed) after();
@@ -2157,7 +2164,7 @@ async function renderLvrInner(){
     const town = loc.town && (idx.towns[loc.town] || []).includes(loc.road) ? loc.town : Object.keys(idx.towns).find(t => idx.towns[t].includes(loc.road));
     const rows = town ? await lvrRoad(town, loc.road) : [];
     if (run !== lvrRun) return;
-    let {hit, how} = lvrMatch(p, rows, loc, cat); const cr = await commRows(p, cat, idx); if (cr && cr.hit.length >= hit.length){ hit = cr.hit; how = cr.how; } if (!hit.length && rows.length){ const re0 = CAT_RE[cat] || /./; hit = rows.filter(r => re0.test(r[7])); if (hit.length) how = `${loc.road}・同路段${LVR_CAT[cat]}（查無同社區成交，改列同一條路）`; }
+    let {hit, how} = lvrMatch(p, rows, loc, cat); if (!loc.no && hit.length){ const ds = [...new Set(hit.map(r => doorKey(loc.road + r[1])))]; if (ds.length === 1) p.lvrGuessDoor = ds[0]; } const cr = await commRows(p, cat, idx); if (cr && cr.hit.length >= hit.length){ hit = cr.hit; how = cr.how; } if (!hit.length && rows.length){ const re0 = CAT_RE[cat] || /./; hit = rows.filter(r => re0.test(r[7])); if (hit.length) how = `${loc.road}・同路段${LVR_CAT[cat]}（查無同社區成交，改列同一條路）`; }
     const {list: L, label} = lvrWindow(hit);
     if (!L.length){ out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}<p class="msg">${hit.length ? `${label}沒有成交，按「全部」看更早的紀錄（共 ${hit.length} 筆）。` : `實價登錄查無這個社區的成交（${esc(how || loc.road)}）。`}</p></div>`); continue; }
     out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}${condoTable(p, L.map(r => ({road: (cr && cr.roadOf.get(r)) || loc.road, r})), `${how}｜${label} ${L.length} 筆`)}</div>`);
@@ -2239,7 +2246,7 @@ async function quickLvr(){
       if (!loc){ body = '<p class="msg">找不到路名，請改輸入完整地址（例如：西屯區臺灣大道三段76號）。</p>'; break; }
       const town = loc.town && (idx.towns[loc.town] || []).includes(loc.road) ? loc.town : Object.keys(idx.towns).find(x => idx.towns[x].includes(loc.road));
       const rows = town ? await lvrRoad(town, loc.road) : [];
-      let {hit, how} = lvrMatch(p, rows, loc, cat); const cr = await commRows(p, cat, idx); if (cr && cr.hit.length >= hit.length){ hit = cr.hit; how = cr.how; } if (!hit.length && rows.length){ const re0 = CAT_RE[cat] || /./; hit = rows.filter(r => re0.test(r[7])); if (hit.length) how = `${loc.road}・同路段${LVR_CAT[cat]}（查無同社區成交，改列同一條路）`; }
+      let {hit, how} = lvrMatch(p, rows, loc, cat); if (!loc.no && hit.length){ const ds = [...new Set(hit.map(r => doorKey(loc.road + r[1])))]; if (ds.length === 1) p.lvrGuessDoor = ds[0]; } const cr = await commRows(p, cat, idx); if (cr && cr.hit.length >= hit.length){ hit = cr.hit; how = cr.how; } if (!hit.length && rows.length){ const re0 = CAT_RE[cat] || /./; hit = rows.filter(r => re0.test(r[7])); if (hit.length) how = `${loc.road}・同路段${LVR_CAT[cat]}（查無同社區成交，改列同一條路）`; }
       const {list: L, label} = lvrWindow(hit);
       body = L.length ? condoTable(p, L.map(r => ({road: (cr && cr.roadOf.get(r)) || loc.road, r})), `${how}｜${label} ${L.length} 筆`)
         : `<p class="msg">${hit.length ? `${label}沒有成交，可以改看「全部」（共 ${hit.length} 筆）。` : `實價登錄查無這個社區的成交（${esc(how || loc.road)}）。可以改用「物件周遭」範圍看附近行情。`}</p>`;
@@ -2248,7 +2255,7 @@ async function quickLvr(){
   }
   if (run !== qRun) return;
   $('qOut').innerHTML = head + (body || '<p class="msg">暫時查不到，請再按一次「查行情」。</p>') + '</div>';
-  fetchComm(); if (p.community) bgCommDoors([p], () => quickLvr());
+  fetchComm(); bgCommDoors([p], () => quickLvr());
 }
 $('qGo').addEventListener('click', quickLvr);
 $('qAddr').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); quickLvr(); } });
