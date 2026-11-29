@@ -2045,7 +2045,7 @@ async function loadCommDoors(p, refresh){
   if ((!name && !dk) || !dist || !FETCH_URL) return;
   if (!name){ // 沒有社區名稱：用門牌去信義找出這棟的社區，找到就當成這間的社區
     const dkey = dist + '|@' + dk, c0 = commDoors[dkey];
-    let j = c0 && Date.now() - (c0.at || 0) < 7 * 864e5 ? c0 : null;
+    let j = c0 && Date.now() - (c0.at || 0) < (c0.name ? 7 * 864e5 : 36e5) ? c0 : null; // 查不到的只記 1 小時，之後再試
     if (!j){ try { const r = await fetch(`${FETCH_URL}commdoors?dist=${encodeURIComponent(dist)}&door=${encodeURIComponent(dk)}`, {cache: 'no-store'}); if (r.ok) j = await r.json(); } catch(e){} if (j){ j = {name: j.name, doors: j.doors || [], trades: j.trades || [], at: Date.now(), total: j.total}; commDoors[dkey] = j; store.set('pc-commDoors', commDoors); } }
     if (j && j.name && j.doors && j.doors.length){ p.community = j.name; p.commAuto = true; commDoors[commKey(p)] = j; store.set('pc-commDoors', commDoors); if (p.id !== 'quick'){ isSample = false; save(); } }
     return;
