@@ -129,8 +129,8 @@ button.sec{background:var(--panel);border-color:var(--rule)}
 .lvr th{background:#f4f2ee;font-weight:600;font-size:13px}
 .lvr td.l{text-align:left}
 .lvr .span button{margin-right:6px}
-.lvr .span button.on,#lvrPrevBar button.on{background:#7d8f6e;color:#fff;border-color:#7d8f6e}
-#lvrPrevBar button{margin:0 6px 6px 0}
+.lvr .span button.on,#lvrPrevBar button.on,#qBar button.on{background:#7d8f6e;color:#fff;border-color:#7d8f6e}
+#lvrPrevBar button,#qBar button{margin:0 6px 6px 0}
 .lvr .nt{color:#b54708;cursor:help}
 .lvr tr.rel td{background:#fff1f0}
 .lvr .relt{display:inline-block;background:#c8371e;color:#fff;font-size:11px;line-height:1;padding:3px 5px;border-radius:4px;margin-left:4px;vertical-align:1px;cursor:help}
@@ -202,15 +202,28 @@ button.sec{background:var(--panel);border-color:var(--rule)}
       <p class="msg" id="pmsg" role="status" style="margin:8px 0 0"></p>
     </div>
     <div class="panel">
-      <h2>車位估價</h2>
-      <p class="msg" style="margin:0 0 8px">有車位但沒有車位價時，扣車單價無法計算。可以先填一個區域行情，套用到所有未填的物件（會標示「估」）。</p>
-      <div class="row">
-        <input id="estPrice" class="num" type="number" min="0" step="1" inputmode="decimal" placeholder="例：220" style="width:120px"> <span class="msg">萬／個</span>
-        <button id="applyEst">套用到未填車位</button>
+      <h2>快速查行情</h2>
+      <p class="msg" style="margin:0 0 8px">不用加入比較物件，直接輸入地址或社區大樓名稱，查臺中市實價登錄成交。</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <input id="qAddr" placeholder="例：西屯區臺灣大道三段76號、興富發上城" style="flex:1;min-width:200px" aria-label="地址或社區名稱">
+        <select id="qCat" aria-label="房屋類型" style="width:auto"></select>
+        <button id="qGo">查行情</button>
       </div>
-      <p class="msg" id="emsg" style="margin:8px 0 0"></p>
+      <p class="msg" id="qMsg" role="status" style="margin:8px 0 0"></p>
     </div>
   </div>
+  <section class="panel lvr" id="qSec" hidden style="margin-top:18px">
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <h2 style="margin:0">快速查行情結果</h2>
+      <button class="s" id="qClose">關閉</button>
+    </div>
+    <div id="qBar" style="margin:8px 0 4px">
+      <div><span class="msg" style="font-size:13px;margin-right:6px">期間：</span><span data-g="span"></span></div>
+      <div><span class="msg" style="font-size:13px;margin-right:6px">範圍：</span><span data-g="scope"></span></div>
+      <div><span class="msg" style="font-size:13px;margin-right:6px">屋齡：</span><span data-g="age"></span></div>
+    </div>
+    <div id="qOut"></div>
+  </section>
 
   <div class="sum" id="sum"></div>
   <p class="formula">點任一格就能修改，按 Enter 或點別處儲存；按列前的 ⊗ 可隱藏整列。平均單價＝總價÷登記坪數；扣車單價＝（總價−車位價）÷（登記坪數−車位坪數），車位資料不足、算不出扣車單價時就不顯示。</p>
@@ -593,7 +606,7 @@ $('clear').addEventListener('click', () => {
   $('clear').dataset.arm = 1; $('clear').textContent = '再按一次確認清空';
   setTimeout(() => { delete $('clear').dataset.arm; $('clear').textContent = '清空全部'; }, 3000);
 });
-$('applyEst').addEventListener('click', () => {
+if ($('applyEst')) $('applyEst').addEventListener('click', () => {
   const v = num($('estPrice').value); if (!v){ $('emsg').textContent = '請先輸入車位估價。'; return; }
   let n = 0;
   for (const p of props){ const pt = String(p.parkType||'').trim(); if (pt && pt !== '無' && !num(p.parkPrice)){ p.parkPrice = v; p.parkEst = true; n++; } }
@@ -2017,6 +2030,72 @@ async function lvrUseAddr(id){
   try { if (typeof renderTour === 'function') renderTour(); drawMap(); await locateAll(false); for (let t = 0; t < 30 && p.lat == null && locating; t++) await sleep(500); } catch(e){}
   renderLvr();
 }
+// ---- 快速查行情：不加入比較物件，直接用地址或社區名稱查實價登錄 ----
+let qProp = null, qRun = 0;
+$('qCat').innerHTML = Object.entries(LVR_CAT).map(([k, v]) => `<option value="${k}" ${k === 'tower' ? 'selected' : ''}>${v}</option>`).join('');
+function renderQBar(){
+  for (const g of ['span', 'scope', 'age']){
+    const box = $('qBar').querySelector(`[data-g="${g}"]`), cur = g === 'span' ? lvrSpan : g === 'scope' ? lvrScope : lvrAge;
+    box.innerHTML = [...$('lvrSec').querySelectorAll(`[data-${g}]`)].map(b => `<button class="s ${b.dataset[g] === cur ? 'on' : ''}" data-qg="${g}" data-v="${esc(b.dataset[g])}">${esc(b.textContent)}</button>`).join('');
+  }
+}
+async function quickLvr(){
+  const t = $('qAddr').value.trim(); if (!t){ $('qAddr').focus(); return; }
+  const cat = $('qCat').value, isAddr = /[路街道巷弄]|\d+號/.test(t);
+  const key = t + '|' + cat;
+  if (!qProp || qProp.qKey !== key){
+    qProp = {id: 'quick', qKey: key, title: t, ptype: LVR_CAT[cat], address: isAddr ? (/(臺|台)中/.test(t) ? t : '臺中市' + t) : '', community: isAddr ? '' : t};
+    $('qMsg').textContent = '定位中…';
+    let hit = null;
+    try { hit = await geocodeG(isAddr ? qProp.address : `臺中市${t}`); } catch(e){ hit = null; }
+    if (hit){ qProp.lat = hit[0]; qProp.lng = hit[1]; qProp.geoAddr = hit[2] || ''; if (!isAddr && hit[2]) qProp.address = String(hit[2]).replace(/^\d+/, '').replace(/^台灣/, ''); }
+  }
+  const p = qProp, run = ++qRun;
+  $('qSec').hidden = false; renderQBar();
+  $('qOut').innerHTML = '<p class="msg">查詢中…（周遭範圍第一次會比較久）</p>';
+  $('qMsg').textContent = p.geoAddr ? `位置：${p.geoAddr.replace(/^\d+/, '')}` : (p.lat == null ? '找不到這個位置，請改輸入完整地址（含路名和門牌）。' : '');
+  const idx = await lvrIndex();
+  if (!idx){ $('qOut').innerHTML = '<p class="msg">實價登錄資料還在整理中，稍後再試。</p>'; return; }
+  const city = splitAddr(p.address).city;
+  if (city && !/(臺|台)中/.test(city)){ $('qOut').innerHTML = '<p class="msg">目前只整理臺中市的實價登錄資料。</p>'; return; }
+  const name = esc(t);
+  const head = `<div class="blk"><h3>${name}・${esc(LVR_CAT[cat])}</h3>`;
+  let body = '';
+  for (let tries = 0; tries < 3; tries++){ // 上方社區行情同時在重新整理時，等它一下再查
+    const lrun = lvrRun;
+    if (lvrScope !== 'comm'){
+      const res = await lvrRadius(p, cat, idx, +lvrScope, lrun);
+      if (res.stale){ await sleep(800); continue; }
+      body = res.msg ? `<p class="msg">${esc(res.msg)}</p>` : !res.rows.length ? `<p class="msg">${esc(res.scope)}：${res.label}查無成交，可以${lvrAge !== 'all' ? '放寬屋齡或' : ''}改看較長的期間或大一點的範圍。</p>`
+        : (cat === 'house' || cat === 'shoph') ? landTable(p, cat, res) : condoTable(p, res.rows, `${res.scope}｜${res.label} ${res.rows.length} 筆`);
+    } else if (cat === 'house' || cat === 'shoph' || cat === 'land'){
+      const res = await lvrLandLike(p, cat, idx);
+      body = res.msg ? `<p class="msg">${esc(res.msg)}</p>` : res.rows.length ? landTable(p, cat, res) : `<p class="msg">${esc(res.scope)}：${res.label}查無成交。</p>`;
+    } else {
+      const loc = await lvrLocate(p);
+      if (!loc){ body = '<p class="msg">找不到路名，請改輸入完整地址（例如：西屯區臺灣大道三段76號）。</p>'; break; }
+      const town = loc.town && (idx.towns[loc.town] || []).includes(loc.road) ? loc.town : Object.keys(idx.towns).find(x => idx.towns[x].includes(loc.road));
+      const rows = town ? await lvrRoad(town, loc.road) : [];
+      const {hit, how} = lvrMatch(p, rows, loc, cat);
+      const {list: L, label} = lvrWindow(hit);
+      body = L.length ? condoTable(p, L.map(r => ({road: loc.road, r})), `${how}｜${label} ${L.length} 筆`)
+        : `<p class="msg">${hit.length ? `${label}沒有成交，可以改看「全部」（共 ${hit.length} 筆）。` : `實價登錄查無這個社區的成交（${esc(how || loc.road)}）。可以改用「物件周遭」範圍看附近行情。`}</p>`;
+    }
+    break;
+  }
+  if (run !== qRun) return;
+  $('qOut').innerHTML = head + (body || '<p class="msg">暫時查不到，請再按一次「查行情」。</p>') + '</div>';
+}
+$('qGo').addEventListener('click', quickLvr);
+$('qAddr').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); quickLvr(); } });
+$('qCat').addEventListener('change', () => { if (!$('qSec').hidden) quickLvr(); });
+$('qClose').addEventListener('click', () => { $('qSec').hidden = true; $('qMsg').textContent = ''; });
+$('qBar').addEventListener('click', e => {
+  const b = e.target.closest('[data-qg]'); if (!b) return;
+  if (b.dataset.qg === 'span'){ lvrSpan = b.dataset.v; store.set('pc-lvrSpan', lvrSpan); } else if (b.dataset.qg === 'age'){ lvrAge = b.dataset.v; store.set('pc-lvrAge', lvrAge); } else { lvrScope = b.dataset.v; store.set('pc-lvrScope', lvrScope); }
+  renderQBar(); quickLvr(); if (!$('lvrSec').hidden) renderLvr();
+});
+$('qOut').addEventListener('click', e => { const b = e.target.closest('[data-lvrmore]'); if (b){ lvrOpen.quick = !lvrOpen.quick; quickLvr(); } });
 $('lvrSec').addEventListener('keydown', e => { const i = e.target.closest('[data-lvraddr]'); if (i && e.key === 'Enter'){ e.preventDefault(); lvrUseAddr(i.dataset.lvraddr); } });
 $('lvrSec').addEventListener('click', e => {
   const go = e.target.closest('[data-lvrgo]'); if (go){ lvrUseAddr(go.dataset.lvrgo); return; }
