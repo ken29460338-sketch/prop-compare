@@ -907,7 +907,7 @@ function drawLvrPages(){
     const name = (b.querySelector('h3')?.childNodes[0]?.textContent || '').trim();
     const sum = (b.querySelector('.sumline') || b.querySelector('.msg'))?.textContent.trim() || '';
     const ths = [...b.querySelectorAll('thead th')].map(t => t.textContent.trim());
-    const trs = [...b.querySelectorAll('tbody tr')].map(tr => ({rel: tr.classList.contains('rel'), cells: [...tr.children].map(td => td.textContent.replace(/\s+/g, ' ').replace('特殊關係交易・價格可能偏低', '【特殊關係】').trim())}));
+    const trs = [...b.querySelectorAll('tbody tr')].map(tr => ({rel: tr.classList.contains('rel'), cells: [...tr.children].map(td => td.textContent.replace(/\s+/g, ' ').replace('特殊交易', '【特殊交易】').trim())}));
     ctx.font = `400 13px ${FONT}`; const sumL = wrap(ctx, sum, W - PAD * 2, 3);
     const RH = 26, need = 30 + sumL.length * 19 + (trs.length ? 28 + Math.min(trs.length, 3) * RH : 0);
     if (y + need > H - 40){ foot(); newPage(); }
@@ -924,7 +924,7 @@ function drawLvrPages(){
       if (y + RH > H - 40){ foot(); newPage(); ctx.fillStyle = '#141414'; ctx.font = `700 15px ${FONT}`; ctx.fillText(name + '（續）', PAD, y + 4); y += 22; head(); }
       if (r.rel){ ctx.fillStyle = '#fde8e4'; ctx.fillRect(PAD, y - 2, W - PAD * 2, RH); }
       let x = PAD; ctx.font = `400 14px ${FONT}`;
-      r.cells.forEach((c, j) => { ctx.fillStyle = r.rel && c.includes('【特殊關係】') ? '#c8371e' : '#2b2925'; ctx.textAlign = j === 1 ? 'left' : 'center'; ctx.fillText(wrap(ctx, c, cw[j] - 8, 1)[0] || '', j === 1 ? x + 4 : x + cw[j] / 2, y + 16); x += cw[j]; });
+      r.cells.forEach((c, j) => { ctx.fillStyle = r.rel && c.includes('【特殊交易】') ? '#c8371e' : '#2b2925'; ctx.textAlign = j === 1 ? 'left' : 'center'; ctx.fillText(wrap(ctx, c, cw[j] - 8, 1)[0] || '', j === 1 ? x + 4 : x + cw[j] / 2, y + 16); x += cw[j]; });
       ctx.textAlign = 'left'; ctx.strokeStyle = '#ece8e0'; ctx.beginPath(); ctx.moveTo(PAD, y + RH - 2); ctx.lineTo(W - PAD, y + RH - 2); ctx.stroke();
       y += RH;
     }
@@ -1997,7 +1997,7 @@ async function lvrRadius(p, cat, idx, R, run){
 }
 // 親友、員工、共有人或其他特殊關係間之交易：價格通常偏低，明確標示並排除在平均之外
 const isRel = r => /親友|員工|共有人|特殊關係|二親等|關係人間/.test(r[18] || '');
-const relTag = r => isRel(r) ? ` <span class="relt" title="${esc(r[18])}">特殊關係交易・價格可能偏低</span>` : '';
+const relTag = r => isRel(r) ? ` <span class="relt" title="親友、員工、共有人等特殊關係間的交易，價格可能偏低：${esc(r[18])}">特殊交易</span>` : '';
 const noteTag = r => r[18] && !isRel(r) ? ` <span class="nt" title="${esc(r[18])}">※</span>` : '';
 // 社區名稱：實價登錄成屋資料沒有，改用預售屋資料同門牌的建案名稱；比較中的物件本身的門牌就用信義的社區名稱
 function commOf(p, x){
