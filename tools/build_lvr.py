@@ -119,9 +119,9 @@ def safe(name):
 DIAG = {}
 
 
-def read_csv(url, need):
-    b = get(url, tries=2)
-    if (not b or len(b) < 40) and '_land.csv' in url:
+def read_csv(url, need, data=None):
+    b = data if data is not None else get(url, tries=2)
+    if data is None and (not b or len(b) < 40) and '_land.csv' in url:
         b = get(url.replace('_land.csv', '_LAND.csv'), tries=1) or b  # 檔名大小寫
     tag = re.sub(r'.*fileName=', '', url)
     if tag not in DIAG and b:
@@ -137,6 +137,49 @@ def read_csv(url, need):
     if not rows_ or need not in ''.join(rows_[0]):
         return None, None
     return {h.strip(): i for i, h in enumerate(rows_[0])}, rows_[1:]
+
+
+HIST = {}
+
+
+def history_batches(code):
+    """內政部每月 1、11、21 日公布一批；「本期」只給最新一批，季資料要等季末後才出。
+    中間幾批用「發布日期下載」補：抓最近 200 天每一批的全國 zip，取出這個縣市的檔案（同一筆用編號去重）。
+    回傳 [(日期, {'a': bytes, 'a_land': bytes, 'b': bytes, 'b_land': bytes})]"""
+    if code in HIST:
+        return HIST[code]
+    import zipfile
+    out = []
+    today = datetime.date.today()
+    d = today - datetime.timedelta(days=200)
+    dates = []
+    while d <= today:
+        if d.day in (1, 11, 21):
+            dates.append(d)
+        d += datetime.timedelta(days=1)
+    want = {f'{code.lower()}_lvr_land_{k}.csv': k for k in ('a', 'a_land', 'b', 'b_land')}
+    for d in dates:
+        tag = f'{d:%Y%m%d}'
+        b = get(f'{BASE}DownloadHistory?type=history&fileName={tag}', tries=2)
+        if not b or b[:2] != b'PK':
+            print('history skip', tag, len(b or b''), flush=True)
+            continue
+        try:
+            z = zipfile.ZipFile(io.BytesIO(b))
+        except Exception as e:
+            print('history bad zip', tag, e, flush=True)
+            continue
+        files = {}
+        for n in z.namelist():
+            k = want.get(n.split('/')[-1].lower())
+            if k:
+                files[k] = z.read(n)
+        print('history ok', tag, {k: len(v) for k, v in files.items()}, flush=True)
+        if files:
+            out.append((tag, files))
+        time.sleep(1)
+    HIST[code] = out
+    return out
 
 
 def lot_key(town, loc):
@@ -168,9 +211,13 @@ def lot_names(code):
     """預售屋：建案名稱 ↔ 建案坐落的地號（_B 主檔的編號 → 名稱，_B_LAND 的編號 → 地號）"""
     from collections import Counter
     lots = {}
-    for s_ in list(seasons()) + ['now']:
+    hist = {'h' + t: f for t, f in history_batches(code)}
+    for s_ in list(seasons()) + ['now'] + list(hist):
         base = f'{BASE}Download?fileName={code}_lvr_land_B' if s_ == 'now' else f'{BASE}DownloadSeason?season={s_}&fileName={code}_lvr_land_B'
-        H, rows_ = read_csv(base + '.csv', '建案名稱')
+        hf = hist.get(s_)
+        if hf is not None:
+            base = 'history:' + s_
+        H, rows_ = read_csv(base + '.csv', '建案名稱', hf.get('b', b'') if hf is not None else None)
         if not H:
             continue
         iid, iname, it, ia = H.get('編號'), H.get('建案名稱'), H.get('鄉鎮市區'), H.get('土地位置建物門牌')
@@ -185,7 +232,7 @@ def lot_names(code):
                 k = lot_key(r[it].strip(), r[ia])  # 主檔的位置有時本身就是地號
                 if k:
                     lots.setdefault(k, Counter())[nm] += 1
-        HL, land = read_csv(base + '_land.csv', '土地位置')
+        HL, land = read_csv(base + '_land.csv', '土地位置', hf.get('b_land', b'') if hf is not None else None)
         if HL:
             jid, jl, jn = HL.get('編號'), HL.get('土地位置'), HL.get('地號')
             for r in land:
@@ -207,8 +254,10 @@ def presale_names(code):
     exact, ranges = {}, {}
     urls = [f'{BASE}DownloadSeason?season={s}&fileName={code}_lvr_land_B.csv' for s in seasons()]
     urls.append(f'{BASE}Download?fileName={code}_lvr_land_B.csv')
+    hist = {'history:' + t: f.get('b', b'') for t, f in history_batches(code)}
+    urls += list(hist)
     for url in urls:
-        b = get(url, tries=2)
+        b = hist[url] if url in hist else get(url, tries=2)
         if not b or len(b) < 200:
             continue
         try:
@@ -281,8 +330,10 @@ def build_city(code):
             os.remove(os.path.join(rawdir, f))  # 季資料早已涵蓋
         else:
             files.append(('raw:' + f, 'file://' + os.path.abspath(os.path.join(rawdir, f))))
+    hist = {'history:' + t: f.get('a', b'') for t, f in history_batches(code)}
+    files += [(t, t) for t in hist]  # 發布日期下載的各批（補季資料出來前的空檔）
     for tag, url in files:
-        b = open(url[7:], 'rb').read() if url.startswith('file://') else get(url)
+        b = hist[url] if url in hist else open(url[7:], 'rb').read() if url.startswith('file://') else get(url)
         if not b or len(b) < 200 or b[:15].lower().startswith(b'<!doctype') or b[:6].lower() == b'<html>':
             print('skip', tag, flush=True)
             continue
@@ -391,9 +442,10 @@ def build_city(code):
     from collections import Counter
     if lotname:
         hit = 0
-        for s_ in list(seasons()) + ['now']:
+        hist = {'h' + t: f.get('a_land', b'') for t, f in history_batches(code)}
+        for s_ in list(seasons()) + ['now'] + list(hist):
             url = f'{BASE}Download?fileName={code}_lvr_land_A_land.csv' if s_ == 'now' else f'{BASE}DownloadSeason?season={s_}&fileName={code}_lvr_land_A_land.csv'
-            HL, land = read_csv(url, '土地位置')
+            HL, land = read_csv('history:' + s_ if s_ in hist else url, '土地位置', hist.get(s_))
             if not HL:
                 continue
             jid, jl, jn = HL.get('編號'), HL.get('土地位置'), HL.get('地號')
