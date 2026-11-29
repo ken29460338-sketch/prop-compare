@@ -208,10 +208,12 @@ button.sec{background:var(--panel);border-color:var(--rule)}
       <p class="msg" style="margin:0 0 8px">不用加入比較物件，直接輸入地址或社區大樓名稱，查臺中市實價登錄成交。</p>
       <div class="row" style="gap:8px;flex-wrap:wrap">
         <input id="qAddr" placeholder="例：西屯區臺灣大道三段76號、興富發上城" style="flex:1;min-width:200px" aria-label="地址或社區名稱">
+        <select id="qDist" aria-label="行政區" style="width:auto" title="只打社區關鍵字（例如 AZ）時，選行政區就會列出符合的社區讓你挑"><option value="">行政區（選填）</option></select>
         <select id="qCat" aria-label="房屋類型" style="width:auto"></select>
         <button id="qGo">查行情</button>
       </div>
       <p class="msg" id="qMsg" role="status" style="margin:8px 0 0"></p>
+      <div id="qCands" style="margin-top:6px"></div>
     </div>
   </div>
   <section class="panel lvr" id="qSec" hidden style="margin-top:18px">
@@ -2257,8 +2259,43 @@ async function quickLvr(){
   $('qOut').innerHTML = head + (body || '<p class="msg">暫時查不到，請再按一次「查行情」。</p>') + '</div>';
   fetchComm(); bgCommDoors([p], () => quickLvr());
 }
-$('qGo').addEventListener('click', quickLvr);
-$('qAddr').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); quickLvr(); } });
+// 社區關鍵字：選了行政區又不是地址時，先到信義找符合的社區，一個就直接查、好幾個就列出來讓同仁挑
+const TC_DIST = ['中','東','南','西','北','北屯','西屯','南屯','太平','大里','霧峰','烏日','豐原','后里','石岡','東勢','和平','新社','潭子','大雅','神岡','大肚','沙鹿','龍井','梧棲','清水','大甲','外埔','大安'];
+$('qDist').innerHTML += TC_DIST.map(d => `<option value="${d}">${d}區</option>`).join('');
+$('qDist').value = store.get('pc-qDist', '');
+$('qDist').addEventListener('change', () => store.set('pc-qDist', $('qDist').value));
+let qCandList = [];
+async function pickComm(e, dist){
+  const cat = $('qCat').value;
+  $('qCands').innerHTML = ''; $('qAddr').value = e.name;
+  const addr = /^(臺|台)中/.test(e.addr) ? e.addr : `臺中市${dist}區${e.addr}`;
+  qProp = {id: 'quick', qKey: e.name + '|' + cat, title: e.name, ptype: LVR_CAT[cat], address: addr, community: e.name};
+  $('qMsg').textContent = '定位中…';
+  try { const hit = await geocodeG(addr); if (hit){ qProp.lat = hit[0]; qProp.lng = hit[1]; qProp.geoAddr = hit[2] || ''; } } catch(err){}
+  quickLvr();
+}
+async function quickGo(){
+  const t = $('qAddr').value.trim(), dist = $('qDist').value; if (!t){ $('qAddr').focus(); return; }
+  $('qCands').innerHTML = '';
+  const isAddr = /[路街道巷弄]|\d+號/.test(t);
+  if (isAddr || !dist || !FETCH_URL) return quickLvr();
+  $('qMsg').textContent = `在信義實價登錄搜尋${dist}區「${t}」的社區中…（約 10～20 秒）`;
+  let j = null; try { const r = await fetch(`${FETCH_URL}commsearch?dist=${encodeURIComponent(dist)}&q=${encodeURIComponent(t)}`, {cache: 'no-store'}); if (r.ok) j = await r.json(); } catch(e){}
+  const list = (j && j.list) || [], nm = x => String(x).replace(/\s/g, '').toUpperCase();
+  const exact = list.find(e => nm(e.name) === nm(t));
+  if (exact || list.length === 1) return pickComm(exact || list[0], dist);
+  if (list.length){
+    qCandList = list;
+    $('qMsg').textContent = `${dist}區找到 ${list.length} 個符合「${t}」的社區，請選一個：`;
+    $('qCands').innerHTML = list.map((e, i) => `<button class="s" data-qc="${i}" style="margin:0 6px 6px 0">${esc(e.name)}<small class="msg">（${esc(String(e.addr).replace(/^(臺|台)中市/, '').replace(/^.{1,3}區/, ''))}）</small></button>`).join('');
+    return;
+  }
+  $('qMsg').textContent = `信義實價登錄在${dist}區找不到「${t}」的社區，改用名稱定位查詢…`;
+  quickLvr();
+}
+$('qCands').addEventListener('click', e => { const b = e.target.closest('[data-qc]'); if (b) pickComm(qCandList[+b.dataset.qc], $('qDist').value); });
+$('qGo').addEventListener('click', quickGo);
+$('qAddr').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); quickGo(); } });
 $('qCat').addEventListener('change', () => { if (!$('qSec').hidden) quickLvr(); });
 $('qClose').addEventListener('click', () => { $('qSec').hidden = true; $('qMsg').textContent = ''; });
 $('qBar').addEventListener('click', e => {
