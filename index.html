@@ -366,7 +366,7 @@ const FIELD = {
   title:{l:'案名'}, community:{l:'社區'}, area:{l:'登記坪數',n:1}, mainArea:{l:'主建物',n:1}, balcony:{l:'陽台',n:1},
   layout:{l:'格局',ph:'3房2廳2衛'}, builtDate:{l:'完成日',ph:'2016/05'}, age:{l:'屋齡(年)',n:1}, floor:{l:'樓層',ph:'8樓/12樓'},
   unitsPerFloor:{l:'該層戶數',n:1}, units:{l:'總戶數',n:1}, parkType:{l:'車位類型',ph:'坡道平面／無'}, parkArea:{l:'車位坪數',n:1},
-  parkPrice:{l:'車位價(萬)',n:1}, parkNo:{l:'車位編號',ph:'B2-68、B2-69'}, landArea:{l:'土地坪數',n:1}, landSect:{l:'地段',ph:'例：土庫段'}, landNo:{l:'地號',ph:'例：61'}, landUnit:{l:'地坪單價(萬)',n:1,ph:'空白＝自動計算'}, roadWidth:{l:'路寬',ph:'8米'}, elevators:{l:'電梯(部)',n:1}, guard:{l:'警衛',ph:'全天候'}, mgmtFee:{l:'管理費(元/月)',n:1}, address:{l:'地址'},
+  parkPrice:{l:'車位價(萬)',n:1}, parkNo:{l:'車位編號',ph:'B2-68、B2-69'}, landArea:{l:'土地坪數',n:1}, landSect:{l:'地段',ph:'例：土庫段'}, landNo:{l:'地號',ph:'例：61'}, zone:{l:'使用分區',ph:'例：住宅區（住二）'}, landUnit:{l:'地坪單價(萬)',n:1,ph:'空白＝自動計算'}, roadWidth:{l:'路寬',ph:'8米'}, elevators:{l:'電梯(部)',n:1}, guard:{l:'警衛',ph:'全天候'}, mgmtFee:{l:'管理費(元/月)',n:1}, address:{l:'地址'},
   direction:{l:'朝向'}, memo:{l:'備註'}, price:{l:'總價(萬)',n:1}, ptype:{l:'房屋類型',ph:'住宅大樓／華廈／公寓／透天／店面（大樓）／店面（透天）／辦公大樓／套房／土地'}
 };
 const nf = v => String(Math.round(v * 100) / 100);
@@ -381,6 +381,7 @@ const ROWS = [
   {k:'pubRatio', l:'公設比', f:['area','mainArea','balcony','parkArea'], icon:'plan', show:p => { const r = pubRatio(p); return r == null ? '' : `約${r.toFixed(2)}%`; },
     sub:p => { const r = pubRatio(p); return r != null && num(p.parkArea) > 0 ? '（扣車位）' : ''; }},
   {k:'landLot', l:'地段地號', f:['landSect','landNo'], icon:'land', show:p => p.landSect ? `${p.landSect}${p.landNo ? ' ' + p.landNo + ' 地號' : ''}` : ''},
+  {k:'zone', l:'使用分區', f:['zone'], icon:'land', show:p => p.zone || '', sub:p => p.zone && p.zone === p.zoneAuto ? '（都市計畫圖推定，以158查詢為準）' : ''},
   {k:'land', l:'土地登記坪數', f:['landArea'], icon:'land', show:p => num(p.landArea) != null ? `約${nf(num(p.landArea))}坪` : ''},
   {k:'landUnit', l:'地坪單價', f:['landUnit','landArea'], icon:'calc', show:p => {
     // 有手填就用手填，否則用 總價 ÷ 土地登記坪數
@@ -433,7 +434,7 @@ const ICONS = {
 };
 const iconSvg = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k] || ''}"/></svg>`;
 const SORTS = [['unit','扣車單價'],['price','總價'],['withPark','平均單價'],['area','登記坪數'],['age','屋齡'],['mgmtFee','管理費']];
-const DEFAULT_HIDE = ['direction','memo','title','land','landUnit','road','ptype','pubRatio','landLot'];
+const DEFAULT_HIDE = ['direction','memo','title','land','landUnit','road','ptype','pubRatio','landLot','zone'];
 
 const SAMPLE = [
   {id:'s1',code:'範例1',title:'園道景觀三房平車',address:'台中市南區忠明南路',price:2180,origPrice:2380,area:56.2,mainArea:27.23,age:13.1,floor:'10樓/15樓',layout:'3房2廳2衛',parkType:'坡道平面',parkArea:9.01,parkPrice:250,mgmtFee:2845,elevator:'有'},
@@ -450,6 +451,7 @@ let hide = store.get('pc-hide3', DEFAULT_HIDE);
 if (!store.get('pc-hideV4', false)){ hide = [...new Set([...hide, 'land', 'landUnit', 'road'])]; store.set('pc-hide3', hide); store.set('pc-hideV4', true); }
 if (!store.get('pc-hideV5', false)){ hide = [...new Set([...hide, 'ptype'])]; store.set('pc-hide3', hide); store.set('pc-hideV5', true); } // 房屋類型預設隱藏
 if (!store.get('pc-hideV6', false)){ hide = [...new Set([...hide, 'pubRatio'])]; store.set('pc-hide3', hide); store.set('pc-hideV6', true); } // 公設比預設隱藏
+if (!store.get('pc-hideV8', false)){ hide = [...new Set([...hide, 'zone'])]; store.set('pc-hide3', hide); store.set('pc-hideV8', true); } // 使用分區預設隱藏
 if (!store.get('pc-hideV7', false)){ hide = [...new Set([...hide, 'landLot'])]; store.set('pc-hide3', hide); store.set('pc-hideV7', true); } // 地段地號預設隱藏（土地物件可點開）
 let sortKey = 'unit', sortAsc = true;
 let fontScale = store.get('pc-fs', 1.3); // 比較表內容字體倍率（總價列不受影響）
@@ -574,6 +576,7 @@ function render(){
   if (typeof drawMap === 'function') { drawMap(); scheduleLocate(); }
   if (typeof renderLayouts === 'function') renderLayouts();
   if (typeof scheduleLvr === 'function') scheduleLvr();
+  scheduleZones();
 }
 
 function renderSummary(best){
@@ -1223,7 +1226,7 @@ $('shImg').addEventListener('click', async () => {
 });
 
 // ---- share link: whole report packed into the URL hash ----
-const KEEP = ['landSect','landNo','landDist','landArea','landUnit','roadWidth','parkNo','elevators','balcony','guard','unitsPerFloor','layoutImage','lat','lng','code','title','community','address','price','origPrice','area','mainArea','age','floor','layout','direction','parkType','parkArea','parkPrice','parkEst','mgmtFee','units','elevator','builtDate','parkNo','memo','url'];
+const KEEP = ['zone','zoneAuto','landSect','landNo','landDist','landArea','landUnit','roadWidth','parkNo','elevators','balcony','guard','unitsPerFloor','layoutImage','lat','lng','code','title','community','address','price','origPrice','area','mainArea','age','floor','layout','direction','parkType','parkArea','parkPrice','parkEst','mgmtFee','units','elevator','builtDate','parkNo','memo','url'];
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
 async function pack(obj){
@@ -1704,6 +1707,50 @@ function drawMap(){
     : miss ? `${miss} 間找不到位置，請在表格或帶看路線補上社區名稱或詳細地址。`
     : tour ? (roadOk ? `編號依「帶看路線」的順序，紅線為開車路線，預估總車程約 ${fmtDur(routeInfo.total)}（${routeNote()}）。` : '編號依「帶看路線」的順序，虛線為帶看動線。') : '';
 }
+// ---- 使用分區：市府開放資料「臺中市都市計畫圖GIS」（GitHub 每月 5 日整理到 data/zoning/，目前涵蓋原台中市 8 區）----
+const ZBASE = 'data/zoning/', zTiles = {}; let zAttrs;
+function zIn(x, y, ring){ let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++){ const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+async function zoneAt(lat, lng){
+  if (zAttrs === undefined) zAttrs = await fetch(ZBASE + 'attrs.json').then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!zAttrs) return null;
+  const k = `${Math.floor(lng / 0.01)}_${Math.floor(lat / 0.01)}`;
+  if (!(k in zTiles)) zTiles[k] = await fetch(ZBASE + 't/' + k + '.json').then(r => r.ok ? r.json() : null).catch(() => null);
+  const t = zTiles[k]; if (!t) return null; // 不在都市計畫圖範圍（原台中市以外）
+  for (const [ai, rings] of t) if (zIn(lng, lat, rings[0]) && !rings.slice(1).some(h => zIn(lng, lat, h))){
+    const a = zAttrs[ai] || {}, z = (a['使用分區'] || '').trim(), n = (a['都計名稱'] || '').replace(/\s+/g, '').trim();
+    if (!z || z === 'NA') return '';
+    return n && n !== 'NA' && n !== z && !/^[\u4e00-\u9fff]$/.test(n) ? `${z}（${n}）` : z;
+  }
+  return '道路用地或未劃分區';
+}
+let zBusy = false, zAgain = false;
+async function fillZones(){
+  if (zBusy){ zAgain = true; return; } zBusy = true; let changed = false;
+  try {
+    for (const p of props){
+      if (p.lat == null || p.lng == null || (p.zone && p.zone !== p.zoneAuto)) continue; // 同仁自己填的不覆蓋
+      const key = `${(+p.lat).toFixed(5)},${(+p.lng).toFixed(5)}`; if (p.zoneAt === key) continue;
+      const z = await zoneAt(+p.lat, +p.lng); p.zoneAt = key;
+      if (z == null){ if (p.zoneAuto){ delete p.zone; delete p.zoneAuto; changed = true; } continue; }
+      if (z !== p.zoneAuto){ p.zone = z; p.zoneAuto = z; changed = true; }
+    }
+  } finally { zBusy = false; }
+  if (changed){ save(); render(); }
+  if (zAgain){ zAgain = false; fillZones(); }
+}
+let zTimer; function scheduleZones(){ clearTimeout(zTimer); zTimer = setTimeout(fillZones, 400); }
+// 使用分區（都市計畫）→ 實價登錄的分區寫法（住／商／工／農）
+function lvrZoneKey(zone, zones){
+  const m = /住宅|住$|新都市中心住/.test(zone) ? '住' : /商業|新都市中心/.test(zone) ? '商' : /工業/.test(zone) ? '工' : /農業/.test(zone) ? '農' : '';
+  return m && zones.some(([k]) => k === m) ? m : '';
+}
+// 到 158 空間資訊網查詢：複製地段地號，開新分頁讓同仁自己貼上查
+function open158(p){
+  const t = `${p.landDist || splitAddr(p.tourAddr || p.address).dist || ''}${p.landSect || ''}${p.landNo ? ' ' + p.landNo + '地號' : ''}`.trim();
+  try { navigator.clipboard && navigator.clipboard.writeText(t); } catch(e){}
+  window.open('https://lohas.taichung.gov.tw/webgis/', '_blank', 'noopener');
+  return t;
+}
 async function locateAll(force){
   if (locating){ locAgain = true; return; } locating = true; $('locBtn').disabled = true;
   try {
@@ -1720,6 +1767,7 @@ async function locateAll(force){
   } finally {
     locating = false; $('locBtn').disabled = false;
     if (!$('tour').hidden) renderTour(); else drawMap(); // 帶看路線會跟著重算車程
+    scheduleZones();
     if (locAgain){ locAgain = false; setTimeout(() => locateAll(false), 0); } // 定位期間又改了地址
   }
 }
@@ -1923,9 +1971,10 @@ async function lvrLandLike(p, cat, idx){
   }
   const lands = await lvrFile(town, '_土地'), zk = r => r[24] || '未登載';
   const zones = Object.entries(lands.reduce((m, r) => (m[zk(r)] = (m[zk(r)] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1]);
-  const z = p.lvrZone && zones.some(([k]) => k === p.lvrZone) ? p.lvrZone : '';
+  const zAuto = p.lvrZone ? '' : lvrZoneKey(p.zone || '', zones);
+  const z = p.lvrZone === '*' ? '' : p.lvrZone && zones.some(([k]) => k === p.lvrZone) ? p.lvrZone : zAuto;
   const PUB = /道路|公園|綠地|學校|廣場|停車場|兒童遊樂|溝渠|河川|公共設施|機關用地|市場用地|墓|鐵路|水利/; // 公共設施用地價格不能拿來比，沒選分區時先排除
-  const zf = list => z ? list.filter(r => zk(r) === z) : list.filter(r => !PUB.test(zk(r))), zt = z ? `・使用分區「${z}」` : '・不分使用分區（已排除道路、公園等公共設施用地）';
+  const zf = list => z ? list.filter(r => zk(r) === z) : list.filter(r => !PUB.test(zk(r))), zt = z ? `・使用分區「${z}」${z === zAuto ? `（依都市計畫圖：${p.zone}，自動選）` : ''}` : '・不分使用分區（已排除道路、公園等公共設施用地）';
   // 有地段：先比同地段（實價登錄的土地資料都有地段，最準），不足 3 筆再擴大到同區域
   const sn = t => toHalfW(t).replace(/\s/g, '').replace(/臺/g, '台');
   if (p.landSect){
@@ -1952,7 +2001,7 @@ function landTable(p, cat, res){
   const head = cat !== 'land'
     ? `<th>交易日期</th><th>門牌</th><th>社區名稱</th><th>總價(萬)</th><th>土地總坪數</th><th>地坪單價(萬/坪)${tag}</th><th>建物坪數</th><th>格局</th><th>屋齡</th><th>樓高</th><th>車位</th>`
     : `<th>交易日期</th><th>地段地號</th><th>總價(萬)</th><th>土地總坪數</th><th>地坪單價(萬/坪)</th><th>使用分區</th><th>備註</th>`;
-  const zsel = res.zones ? `<p class="msg" style="margin:0 0 6px">使用分區：<select data-lvrzone="${esc(p.id)}" style="width:auto;font-size:13px;padding:2px 6px"><option value="">全部（不建議直接看平均）</option>${res.zones.map(([k, n]) => `<option value="${esc(k)}" ${k === res.zone ? 'selected' : ''}>${esc(k)}（${n}）</option>`).join('')}</select>　實價登錄的土地只有地段地號、沒有路名，所以以同區域比較；請選和本物件相同的使用分區。</p>` : '';
+  const zsel = res.zones ? `<p class="msg" style="margin:0 0 6px">使用分區：<select data-lvrzone="${esc(p.id)}" style="width:auto;font-size:13px;padding:2px 6px"><option value="*" ${!res.zone ? 'selected' : ''}>全部（不建議直接看平均）</option>${res.zones.map(([k, n]) => `<option value="${esc(k)}" ${k === res.zone ? 'selected' : ''}>${esc(k)}（${n}）</option>`).join('')}</select>　實價登錄的土地只有地段地號、沒有路名，所以以同區域比較；請選和本物件相同的使用分區。${p.landSect ? ` <button type="button" class="s" data-158="${esc(p.id)}" title="複製地段地號並打開台中市 158 空間資訊網，貼上就能查使用分區、地籍圖">到158查詢</button>` : ''}</p>` : '';
   return `${zsel}<p class="sumline">${esc(res.scope)}｜${res.label} ${L.length} 筆，平均地坪單價 <b>${avg ? f2(avg) : '—'}</b> 萬/坪${cat !== 'land' ? '（含建物價值）' : ''}${units.length < LN.length ? `（${LN.length - units.length} 筆土地資料不足，不列入平均）` : ''}${rel && LN !== L ? `｜<span style="color:#c8371e">已排除 ${rel} 筆特殊關係交易（紅底）不列入平均</span>` : ''}${mine ? `｜本物件土地 ${f2(mine)} 坪` : ''}</p>
     <div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>${show.map(x => `<tr class="${isRel(x.r) ? 'rel' : ''}">${cells(x)}</tr>`).join('')}</tbody></table></div>
     ${L.length > 8 ? `<button class="s" data-lvrmore="${esc(p.id)}" style="margin-top:6px">${lvrOpen[p.id] ? '收合' : `顯示全部 ${L.length} 筆`}</button>` : ''}`;
@@ -2219,6 +2268,11 @@ $('lvrSec').addEventListener('change', e => {
   const z = e.target.closest('[data-lvrzone]'); if (!z) return;
   const p = props.find(q => q.id === z.dataset.lvrzone); if (!p) return;
   p.lvrZone = z.value; save(); renderLvr();
+});
+$('lvrSec').addEventListener('click', e => {
+  const b = e.target.closest('[data-158]'); if (!b) return;
+  const p = props.find(q => q.id === b.dataset['158']); if (!p) return;
+  const t = open158(p); b.textContent = `已複製「${t}」`; setTimeout(() => { b.textContent = '到158查詢'; }, 4000);
 });
 // 行情地址：系統抓不到或抓錯時，同仁可以自己輸入地址重新查（和帶看路線的地址同一個，會一起重新定位）
 function lvrAddrRow(p){
