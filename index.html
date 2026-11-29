@@ -241,14 +241,14 @@ button.sec{background:var(--panel);border-color:var(--rule)}
     <div class="row" style="justify-content:space-between">
       <h2 style="margin:0">社區行情（實價登錄）</h2>
       <div class="span" role="group" aria-label="成交期間">
-        <button class="s" data-span="auto">自動</button><button class="s" data-span="1">近 1 年</button><button class="s" data-span="2">近 2 年</button><button class="s" data-span="3">近 3 年</button><button class="s" data-span="6">近 6 年</button><button class="s" data-span="all">全部（101 年起）</button>
+        <button class="s" data-span="auto">自動</button><button class="s" data-span="1">近 1 年</button><button class="s" data-span="2">近 2 年</button><button class="s" data-span="3">近 3 年</button><button class="s" data-span="6">近 6 年</button><button class="s" data-span="all">全部（101 年起）</button><button class="s" data-span="custom">自訂</button>
       </div>
     </div>
     <div class="row span" role="group" aria-label="比較範圍" style="margin-top:6px;justify-content:flex-end">
       <span class="msg" style="font-size:13px">範圍：</span><button class="s" data-scope="comm">同社區／同路段</button><button class="s" data-scope="100">物件周遭 100 公尺</button><button class="s" data-scope="200">物件周遭 200 公尺</button><button class="s" data-scope="300">物件周遭 300 公尺</button><button class="s" data-scope="500">物件周遭 500 公尺</button>
     </div>
     <div class="row span" role="group" aria-label="屋齡篩選" style="margin-top:6px;justify-content:flex-end">
-      <span class="msg" style="font-size:13px">屋齡：</span><button class="s" data-age="all">不限</button><button class="s" data-age="0-5">5 年內</button><button class="s" data-age="5-10">5–10 年</button><button class="s" data-age="10-15">10–15 年</button><button class="s" data-age="15-20">15–20 年</button><button class="s" data-age="20-25">20–25 年</button><button class="s" data-age="25-30">25–30 年</button><button class="s" data-age="30-">30 年以上</button>
+      <span class="msg" style="font-size:13px">屋齡：</span><button class="s" data-age="all">不限</button><button class="s" data-age="0-5">5 年內</button><button class="s" data-age="5-10">5–10 年</button><button class="s" data-age="10-15">10–15 年</button><button class="s" data-age="15-20">15–20 年</button><button class="s" data-age="20-25">20–25 年</button><button class="s" data-age="25-30">25–30 年</button><button class="s" data-age="30-">30 年以上</button><button class="s" data-age="custom">自訂</button>
     </div>
     <div id="lvrList"></div>
     <p class="msg" id="lvrNote" style="margin:8px 0 0"></p>
@@ -999,13 +999,19 @@ function renderLvrPrevBar(){
   const bar = $('lvrPrevBar'); if (!bar) return;
   for (const g of ['span', 'scope', 'age']){
     const box = bar.querySelector(`[data-g="${g}"]`), cur = g === 'span' ? lvrSpan : g === 'scope' ? lvrScope : lvrAge;
-    box.innerHTML = [...$('lvrSec').querySelectorAll(`[data-${g}]`)].map(b => `<button class="s ${b.dataset[g] === cur ? 'on' : ''}" data-pg="${g}" data-v="${esc(b.dataset[g])}">${esc(b.textContent)}</button>`).join('');
+    syncCustomBtns();
+    box.innerHTML = [...$('lvrSec').querySelectorAll(`[data-${g}]`)].map(b => `<button class="s ${b.dataset[g] === cur || (b.dataset[g] === 'custom' && customOn(g, cur)) ? 'on' : ''}" data-pg="${g}" data-v="${esc(b.dataset[g])}">${esc(b.textContent)}</button>`).join('');
   }
 }
 let lvrPrevBusy = false;
 $('lvrPrevBar').addEventListener('click', async e => {
   const b = e.target.closest('[data-pg]'); if (!b || lvrPrevBusy) return;
+  if (b.dataset.v === 'custom'){ openCustom(b.dataset.pg, b, () => regenLvrPrev()); return; }
   if (b.dataset.pg === 'span'){ lvrSpan = b.dataset.v; store.set('pc-lvrSpan', lvrSpan); } else if (b.dataset.pg === 'age'){ lvrAge = b.dataset.v; store.set('pc-lvrAge', lvrAge); } else { lvrScope = b.dataset.v; store.set('pc-lvrScope', lvrScope); }
+  regenLvrPrev();
+});
+async function regenLvrPrev(){
+  if (lvrPrevBusy) return;
   lvrPrevBusy = true; renderLvrPrevBar(); $('prevNote').textContent = '重新整理社區行情中…（周遭範圍第一次比較久）';
   try {
     renderLvr(); await waitLvr(); await loadFonts();
@@ -1013,7 +1019,7 @@ $('lvrPrevBar').addEventListener('click', async e => {
     if (pages.length) showPreview('lvr', '實價登錄（社區行情）', LVR_PREV_NOTE, pages);
     else $('prevNote').textContent = '這個條件下沒有成交資料，可以換長一點的期間或大一點的範圍。';
   } finally { lvrPrevBusy = false; renderLvrPrevBar(); }
-});
+}
 $('lvrBtn').addEventListener('click', async () => {
   if (!props.length){ $('omsg').textContent = '請先加入物件。'; return; }
   $('omsg').textContent = '整理社區行情中…';
@@ -1715,6 +1721,7 @@ async function lvrRoad(town, road){
   if (!(k in lvrRoadCache)) lvrRoadCache[k] = await fetch(LVR_BASE + encodeURIComponent(town) + '/' + encodeURIComponent(road) + '.json').then(r => r.ok ? r.json() : []).catch(() => []);
   return lvrRoadCache[k];
 }
+const spanRange = () => { const m = String(lvrSpan).match(/^r(\d{2,3})-(\d{2,3})$/); return m ? [+m[1], +m[2]] : null; }; // 自訂期間（民國年）
 const rocNow = () => { const d = new Date(); return (d.getFullYear() - 1911) * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
 const lvrDate = v => { const s = String(v); return s.length >= 7 ? `${s.slice(0, -4)}/${s.slice(-4, -2)}/${s.slice(-2)}` : s; };
 const normRoad = r => String(r || '').replace(/台/g, '臺');
@@ -1763,7 +1770,47 @@ function lvrMatch(p, rows, loc, cat = 'tower'){
 function lvrAgeFilter(list){
   if (lvrAge === 'all' || !list.some(r => r[13] != null)) return list;
   let [lo, hi] = lvrAge.split('-').map(x => x === '' ? Infinity : +x); if (lo === 0) lo = -Infinity; // 5 年內含預售／新成屋（屋齡可能是負的）
+  if (!isStdAge(lvrAge) && isFinite(hi)) hi += 1; // 自訂區間含上限那一年（例如 8～12 年含 12.x 年）
   return list.filter(r => r[13] != null && r[13] >= lo && r[13] < hi);
+}
+// 自訂按鈕：顯示目前自訂的區間，三個地方（社區行情、預覽、快速查行情）共用
+const isStdAge = a => ['all','0-5','5-10','10-15','15-20','20-25','25-30','30-'].includes(a);
+function syncCustomBtns(){
+  const sb = $('lvrSec').querySelector('[data-span="custom"]'), ab = $('lvrSec').querySelector('[data-age="custom"]');
+  const c = spanRange(); if (sb) sb.textContent = c ? `自訂：民國 ${c[0]}–${c[1]} 年` : '自訂';
+  if (ab){ const [lo, hi] = lvrAge.split('-'); ab.textContent = isStdAge(lvrAge) ? '自訂' : `自訂：${lo}–${hi || '以上'}${hi ? ' 年' : ''}`; }
+}
+const customOn = (g, cur) => g === 'span' ? !!spanRange() : g === 'age' ? !isStdAge(cur) : false;
+// 自訂區間的小視窗：期間填民國年，屋齡填年數
+function openCustom(g, btn, after){
+  let f = $('custForm'); if (f) f.remove();
+  f = document.createElement('div'); f.id = 'custForm';
+  const r = btn.getBoundingClientRect();
+  Object.assign(f.style, {position: 'absolute', left: Math.max(8, r.left + scrollX - 40) + 'px', top: (r.bottom + scrollY + 6) + 'px', zIndex: 999, background: '#fffdf8', border: '1px solid #cfc8b8', borderRadius: '10px', boxShadow: '0 4px 16px rgba(0,0,0,.15)', padding: '12px 14px', fontSize: '14px'});
+  const now = rocNow() / 10000 | 0, c = spanRange(), [alo, ahi] = isStdAge(lvrAge) ? ['', ''] : lvrAge.split('-');
+  f.innerHTML = g === 'span'
+    ? `<div style="margin-bottom:8px">自訂成交期間（民國年）</div><input type="number" id="cfA" value="${c ? c[0] : now - 2}" min="101" max="${now}" style="width:80px"> 年 ～ <input type="number" id="cfB" value="${c ? c[1] : now}" min="101" max="${now}" style="width:80px"> 年`
+    : `<div style="margin-bottom:8px">自訂屋齡（成交當時）</div><input type="number" id="cfA" value="${alo}" min="0" max="80" placeholder="0" style="width:70px"> 年 ～ <input type="number" id="cfB" value="${ahi}" min="0" max="80" placeholder="不限" style="width:70px"> 年`;
+  f.innerHTML += `<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end"><button class="s" id="cfX">取消</button><button id="cfOk">套用</button></div><p class="msg" id="cfM" style="margin:6px 0 0;font-size:12px"></p>`;
+  document.body.appendChild(f); f.querySelector('#cfA').focus();
+  const close = () => f.remove();
+  f.querySelector('#cfX').onclick = close;
+  const ok = () => {
+    let a = num(f.querySelector('#cfA').value), b = num(f.querySelector('#cfB').value);
+    if (g === 'span'){
+      if (a == null || b == null){ f.querySelector('#cfM').textContent = '請填起訖年份，例如 110 ～ 113。'; return; }
+      if (a > b) [a, b] = [b, a]; a = Math.max(101, Math.round(a)); b = Math.min(now, Math.round(b));
+      lvrSpan = `r${a}-${b}`; store.set('pc-lvrSpan', lvrSpan);
+    } else {
+      if (a == null && b == null){ f.querySelector('#cfM').textContent = '至少填一邊，例如 8 ～ 12，或只填 8（8 年以上）。'; return; }
+      a = a == null ? 0 : a; if (b != null && a > b) [a, b] = [b, a];
+      lvrAge = `${a}-${b == null ? '' : b}`; store.set('pc-lvrAge', lvrAge);
+    }
+    close(); syncCustomBtns(); after();
+  };
+  f.querySelector('#cfOk').onclick = ok;
+  f.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') close(); });
+  setTimeout(() => document.addEventListener('mousedown', function h(e){ if (!f.contains(e.target) && e.target !== btn){ close(); document.removeEventListener('mousedown', h); } }), 0);
 }
 const lvrAgeLabel = () => { if (lvrAge === 'all') return ''; const [lo, hi] = lvrAge.split('-'); return !hi ? `・屋齡 ${lo} 年以上` : +lo === 0 ? `・屋齡 ${hi} 年內` : `・屋齡 ${lo}–${hi} 年`; };
 function lvrWindow(hit0){
@@ -1772,6 +1819,7 @@ function lvrWindow(hit0){
 function lvrWindow0(hit){
   const now = rocNow(), cut = y => now - y * 10000;
   if (lvrSpan === 'all') return {list: hit, label: '全部'};
+  { const c = spanRange(); if (c) return {list: hit.filter(r => r[0] >= c[0] * 10000 && r[0] < (c[1] + 1) * 10000), label: `民國 ${c[0]}–${c[1]} 年`}; }
   if (/^\d+$/.test(lvrSpan)) return {list: hit.filter(r => r[0] >= cut(+lvrSpan)), label: `近 ${lvrSpan} 年`};
   for (const y of [3, 6]){ const l = hit.filter(r => r[0] >= cut(y)); if (l.length >= 3) return {list: l, label: `近 ${y} 年`}; }
   return {list: hit, label: '全部（近年成交太少，已往前拉）'};
@@ -1821,6 +1869,7 @@ function lvrSpanPick(list0, min){ const w = lvrSpanPick0(lvrAgeFilter(list0), mi
 function lvrSpanPick0(list, min){ // 依目前期間設定挑資料；自動模式少於 min 筆就往前拉
   const now = rocNow(), cut = y => now - y * 10000;
   if (lvrSpan === 'all') return {list, label: '全部'};
+  { const c = spanRange(); if (c) return {list: list.filter(r => r[0] >= c[0] * 10000 && r[0] < (c[1] + 1) * 10000), label: `民國 ${c[0]}–${c[1]} 年`}; }
   if (/^\d+$/.test(lvrSpan)) return {list: list.filter(r => r[0] >= cut(+lvrSpan)), label: `近 ${lvrSpan} 年`};
   for (const y of [3, 6]){ const l = list.filter(r => r[0] >= cut(y)); if (l.length >= min) return {list: l, label: `近 ${y} 年`}; }
   return {list, label: '全部（近年成交太少，已往前拉）'};
@@ -1893,7 +1942,7 @@ async function lvrRadius(p, cat, idx, R, run){
   if (p.lat == null || p.lng == null) return {msg: '這間物件還沒定位，請先在地圖或帶看路線確認位置。'};
   let names; try { names = await nearRoads(p.lat, p.lng, R); } catch(e){ return {msg: '附近道路暫時查不到（Google 定位服務沒有回應或已達今日上限），請稍後再試。'}; }
   const re = CAT_RE[cat] || /大樓|華廈/, typeOk = t => re.test(t);
-  const now = rocNow(), cut = lvrSpan === 'all' ? 0 : now - (/^\d+$/.test(lvrSpan) ? +lvrSpan : 6) * 10000;
+  const now = rocNow(), cut = lvrSpan === 'all' ? 0 : spanRange() ? spanRange()[0] * 10000 : now - (/^\d+$/.test(lvrSpan) ? +lvrSpan : 6) * 10000;
   let budget = 160; // 每間物件最多請 Google 定位幾次（查過的會存起來，不重複計費）
   const pt = async (town, road, n) => {
     if (budget <= 0) return null; budget--;
@@ -1964,9 +2013,10 @@ async function renderLvrInner(){
   const list = sorted();
   if (!list.length || isSample){ sec.hidden = true; return; }
   sec.hidden = false;
-  for (const b of sec.querySelectorAll('[data-span]')) b.classList.toggle('on', b.dataset.span === lvrSpan);
+  syncCustomBtns();
+  for (const b of sec.querySelectorAll('[data-span]')) b.classList.toggle('on', b.dataset.span === lvrSpan || (b.dataset.span === 'custom' && customOn('span', lvrSpan)));
   for (const b of sec.querySelectorAll('[data-scope]')) b.classList.toggle('on', b.dataset.scope === lvrScope);
-  for (const b of sec.querySelectorAll('[data-age]')) b.classList.toggle('on', b.dataset.age === lvrAge);
+  for (const b of sec.querySelectorAll('[data-age]')) b.classList.toggle('on', b.dataset.age === lvrAge || (b.dataset.age === 'custom' && customOn('age', lvrAge)));
   const run = ++lvrRun, idx = await lvrIndex();
   if (!idx){ $('lvrList').innerHTML = '<p class="msg">實價登錄資料還在整理中（每月 2、12、22 日自動更新），稍後再回來看。</p>'; $('lvrNote').textContent = ''; return; }
   const out = [];
@@ -2036,7 +2086,8 @@ $('qCat').innerHTML = Object.entries(LVR_CAT).map(([k, v]) => `<option value="${
 function renderQBar(){
   for (const g of ['span', 'scope', 'age']){
     const box = $('qBar').querySelector(`[data-g="${g}"]`), cur = g === 'span' ? lvrSpan : g === 'scope' ? lvrScope : lvrAge;
-    box.innerHTML = [...$('lvrSec').querySelectorAll(`[data-${g}]`)].map(b => `<button class="s ${b.dataset[g] === cur ? 'on' : ''}" data-qg="${g}" data-v="${esc(b.dataset[g])}">${esc(b.textContent)}</button>`).join('');
+    syncCustomBtns();
+    box.innerHTML = [...$('lvrSec').querySelectorAll(`[data-${g}]`)].map(b => `<button class="s ${b.dataset[g] === cur || (b.dataset[g] === 'custom' && customOn(g, cur)) ? 'on' : ''}" data-qg="${g}" data-v="${esc(b.dataset[g])}">${esc(b.textContent)}</button>`).join('');
   }
 }
 async function quickLvr(){
@@ -2048,7 +2099,8 @@ async function quickLvr(){
     $('qMsg').textContent = '定位中…';
     let hit = null;
     try { hit = await geocodeG(isAddr ? qProp.address : `臺中市${t}`); } catch(e){ hit = null; }
-    if (hit){ qProp.lat = hit[0]; qProp.lng = hit[1]; qProp.geoAddr = hit[2] || ''; if (!isAddr && hit[2]) qProp.address = String(hit[2]).replace(/^\d+/, '').replace(/^台灣/, ''); }
+    if (hit){ qProp.lat = hit[0]; qProp.lng = hit[1]; qProp.geoAddr = hit[2] || ''; if (!isAddr && hit[2]) qProp.address = String(hit[2]).replace(/^\d+/, '').replace(/^台灣/, '').replace(/([區鄉鎮])[^路街道\d]{1,4}里(?![路街])/, '$1');
+    if (!isAddr && qProp.geoAddr) qProp.geoAddr = qProp.geoAddr.replace(/([區鄉鎮])[^路街道\d]{1,4}里(?![路街])/, '$1'); }
   }
   const p = qProp, run = ++qRun;
   $('qSec').hidden = false; renderQBar();
@@ -2092,6 +2144,7 @@ $('qCat').addEventListener('change', () => { if (!$('qSec').hidden) quickLvr(); 
 $('qClose').addEventListener('click', () => { $('qSec').hidden = true; $('qMsg').textContent = ''; });
 $('qBar').addEventListener('click', e => {
   const b = e.target.closest('[data-qg]'); if (!b) return;
+  if (b.dataset.v === 'custom'){ openCustom(b.dataset.qg, b, () => { renderQBar(); quickLvr(); if (!$('lvrSec').hidden) renderLvr(); }); return; }
   if (b.dataset.qg === 'span'){ lvrSpan = b.dataset.v; store.set('pc-lvrSpan', lvrSpan); } else if (b.dataset.qg === 'age'){ lvrAge = b.dataset.v; store.set('pc-lvrAge', lvrAge); } else { lvrScope = b.dataset.v; store.set('pc-lvrScope', lvrScope); }
   renderQBar(); quickLvr(); if (!$('lvrSec').hidden) renderLvr();
 });
@@ -2099,6 +2152,7 @@ $('qOut').addEventListener('click', e => { const b = e.target.closest('[data-lvr
 $('lvrSec').addEventListener('keydown', e => { const i = e.target.closest('[data-lvraddr]'); if (i && e.key === 'Enter'){ e.preventDefault(); lvrUseAddr(i.dataset.lvraddr); } });
 $('lvrSec').addEventListener('click', e => {
   const go = e.target.closest('[data-lvrgo]'); if (go){ lvrUseAddr(go.dataset.lvrgo); return; }
+  const cs = e.target.closest('[data-span="custom"],[data-age="custom"]'); if (cs){ openCustom(cs.dataset.span ? 'span' : 'age', cs, () => renderLvr()); return; }
   const s = e.target.closest('[data-span]'); if (s){ lvrSpan = s.dataset.span; store.set('pc-lvrSpan', lvrSpan); renderLvr(); return; }
   const sc = e.target.closest('[data-scope]'); if (sc){ lvrScope = sc.dataset.scope; store.set('pc-lvrScope', lvrScope); renderLvr(); return; }
   const ag = e.target.closest('[data-age]'); if (ag){ lvrAge = ag.dataset.age; store.set('pc-lvrAge', lvrAge); renderLvr(); return; }
