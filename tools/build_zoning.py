@@ -43,12 +43,30 @@ def download(fid):
 def main():
     fid = drive_id(); print('drive id', fid)
     z = zipfile.ZipFile(io.BytesIO(download(fid)))
-    tmp = '/tmp/zoning'; shutil.rmtree(tmp, ignore_errors=True); z.extractall(tmp)
-    shps = sorted(glob.glob(tmp + '/**/*.shp', recursive=True), key=os.path.getsize, reverse=True)
+    tmp = '/tmp/zoning'; shutil.rmtree(tmp, ignore_errors=True)
+    def unzip(zf, dest):
+        for info in zf.infolist():
+            raw = info.filename
+            if not (info.flag_bits & 0x800):
+                try: raw = raw.encode('cp437').decode('cp950')
+                except Exception: pass
+            path = os.path.join(dest, raw)
+            if info.is_dir(): os.makedirs(path, exist_ok=True); continue
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            data = zf.read(info)
+            if raw.lower().endswith('.zip'):
+                unzip(zipfile.ZipFile(io.BytesIO(data)), path[:-4])
+            else:
+                open(path, 'wb').write(data)
+    unzip(z, tmp)
+    listing = [(os.path.relpath(f, tmp), os.path.getsize(f)) for f in glob.glob(tmp + '/**/*', recursive=True) if os.path.isfile(f)]
+    print('files', listing[:200])
+    shps = sorted([f for f in glob.glob(tmp + '/**/*', recursive=True) if f.lower().endswith('.shp')], key=os.path.getsize, reverse=True)
     print('shp 檔', [(os.path.relpath(s, tmp), os.path.getsize(s)) for s in shps])
     prj = ''
     for s in shps:
         p = s[:-4] + '.prj'
+        if not os.path.exists(p): p = s[:-4] + '.PRJ'
         if os.path.exists(p): prj = open(p, encoding='latin1').read(); break
     print('prj', prj[:300])
     # TWD67 TM2（若 prj 寫 TWD97 / 1997 就用 TWD97）
@@ -62,8 +80,8 @@ def main():
     attrs, aidx, tiles, fields_all, samples = [], {}, {}, {}, []
     for s in shps:
         enc = 'cp950'
-        cpg = s[:-4] + '.cpg'
-        if os.path.exists(cpg):
+        cpg = next((s[:-4] + e for e in ('.cpg', '.CPG') if os.path.exists(s[:-4] + e)), '')
+        if cpg:
             c = open(cpg).read().strip().lower()
             if 'utf' in c: enc = 'utf-8'
         try:
@@ -114,7 +132,7 @@ def main():
     with open(OUT + '/attrs.json', 'w', encoding='utf-8') as f:
         json.dump(attrs, f, ensure_ascii=False, separators=(',', ':'))
     with open(OUT + '/meta.json', 'w', encoding='utf-8') as f:
-        json.dump({'cell': CELL, 'drive': fid, 'fields': fields_all, 'samples': samples,
+        json.dump({'cell': CELL, 'drive': fid, 'files': listing[:300], 'fields': fields_all, 'samples': samples,
                    'tiles': len(tiles), 'attrs': len(attrs), 'prj': prj[:300]}, f, ensure_ascii=False, indent=1)
     print('tiles', len(tiles), 'attrs', len(attrs))
 
