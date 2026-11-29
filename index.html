@@ -491,8 +491,11 @@ function parseText(t){
     code = code.toUpperCase();
     const price = num(g(/(?:總價|售價|開價)[:：]?\s*約?\s*([\d,.]+)\s*萬/));
     if (!code && !price) continue;
-    let title = g(/[【\[]([^\]】]+)[\]】]/).replace(/^專任/, '');
-    let address = g(/[\]】]\s*([^\s，,]+?)(?=\s|登記|總價|$)/);
+    // 標題：優先抓最外層的 [ ]（裡面可能還有【激推】這類括號），沒有才抓【 】
+    const tm = b.match(/\[((?:[^\[\]\n]|\[[^\]\n]*\])+)\]/) || b.match(/【([^】\n]+)】/);
+    let title = tm ? tm[1].trim().replace(/^(?:【[^】]*】|專任|\s)+/, '').replace(/^專任/, '') : '';
+    const after = tm ? b.slice(tm.index + tm[0].length) : '';
+    let address = ((after.match(/^\s*([^\s，,]+?)(?=\s|登記|總價|$)/) || [])[1] || '').replace(/^[\]】]+/, '');
     const p = {
       id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), code, title, address, price, origPrice: price,
       area: num(g(/(?:登記坪數|登記建坪|建坪|總坪數|坪數)[:：]?\s*約?\s*([\d.]+)\s*坪/)),
@@ -2147,7 +2150,7 @@ async function renderLvrInner(){
     const town = loc.town && (idx.towns[loc.town] || []).includes(loc.road) ? loc.town : Object.keys(idx.towns).find(t => idx.towns[t].includes(loc.road));
     const rows = town ? await lvrRoad(town, loc.road) : [];
     if (run !== lvrRun) return;
-    let {hit, how} = lvrMatch(p, rows, loc, cat); const cr = await commRows(p, cat, idx); if (cr && cr.hit.length >= hit.length){ hit = cr.hit; how = cr.how; }
+    let {hit, how} = lvrMatch(p, rows, loc, cat); const cr = await commRows(p, cat, idx); if (cr && cr.hit.length >= hit.length){ hit = cr.hit; how = cr.how; } if (!hit.length && rows.length){ const re0 = CAT_RE[cat] || /./; hit = rows.filter(r => re0.test(r[7])); if (hit.length) how = `${loc.road}・同路段${LVR_CAT[cat]}（查無同社區成交，改列同一條路）`; }
     const {list: L, label} = lvrWindow(hit);
     if (!L.length){ out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}<p class="msg">${hit.length ? `${label}沒有成交，按「全部」看更早的紀錄（共 ${hit.length} 筆）。` : `實價登錄查無這個社區的成交（${esc(how || loc.road)}）。`}</p></div>`); continue; }
     out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}${condoTable(p, L.map(r => ({road: (cr && cr.roadOf.get(r)) || loc.road, r})), `${how}｜${label} ${L.length} 筆`)}</div>`);
@@ -2229,7 +2232,7 @@ async function quickLvr(){
       if (!loc){ body = '<p class="msg">找不到路名，請改輸入完整地址（例如：西屯區臺灣大道三段76號）。</p>'; break; }
       const town = loc.town && (idx.towns[loc.town] || []).includes(loc.road) ? loc.town : Object.keys(idx.towns).find(x => idx.towns[x].includes(loc.road));
       const rows = town ? await lvrRoad(town, loc.road) : [];
-      let {hit, how} = lvrMatch(p, rows, loc, cat); const cr = await commRows(p, cat, idx); if (cr && cr.hit.length >= hit.length){ hit = cr.hit; how = cr.how; }
+      let {hit, how} = lvrMatch(p, rows, loc, cat); const cr = await commRows(p, cat, idx); if (cr && cr.hit.length >= hit.length){ hit = cr.hit; how = cr.how; } if (!hit.length && rows.length){ const re0 = CAT_RE[cat] || /./; hit = rows.filter(r => re0.test(r[7])); if (hit.length) how = `${loc.road}・同路段${LVR_CAT[cat]}（查無同社區成交，改列同一條路）`; }
       const {list: L, label} = lvrWindow(hit);
       body = L.length ? condoTable(p, L.map(r => ({road: (cr && cr.roadOf.get(r)) || loc.road, r})), `${how}｜${label} ${L.length} 筆`)
         : `<p class="msg">${hit.length ? `${label}沒有成交，可以改看「全部」（共 ${hit.length} 筆）。` : `實價登錄查無這個社區的成交（${esc(how || loc.road)}）。可以改用「物件周遭」範圍看附近行情。`}</p>`;
