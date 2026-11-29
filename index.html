@@ -2099,9 +2099,10 @@ async function commRows(p, cat, idx){
   return {hit, roadOf, how: `${p.community}（信義社區門牌 ${cd.doors.length} 個${alias}）・${LVR_CAT[cat]}`};
 }
 // 背景查同社區門牌，查到新資料才重畫一次（第一次每個社區約 15～40 秒）
-let commDoorsBusy = false;
+let commDoorsBusy = false, commDoorsNext = null;
 async function bgCommDoors(list, after = () => renderLvr()){
-  if (commDoorsBusy) return; commDoorsBusy = true;
+  if (commDoorsBusy){ commDoorsNext = [list, after]; return; } // 上一批還在查：排隊，查完再處理，不要直接略過
+  commDoorsBusy = true;
   let changed = false;
   try {
     for (const p of list){
@@ -2112,6 +2113,7 @@ async function bgCommDoors(list, after = () => renderLvr()){
     }
   } finally { commDoorsBusy = false; }
   if (changed) after();
+  if (commDoorsNext){ const [l2, a2] = commDoorsNext; commDoorsNext = null; bgCommDoors(l2, a2); }
 }
 const distTag = x => x.dist != null ? ` <small class="msg">約 ${x.dist < 50 ? '50' : Math.round(x.dist / 10) * 10}m</small>` : '';
 function condoTable(p, L, sum){
