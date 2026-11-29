@@ -1924,7 +1924,8 @@ async function lvrLandLike(p, cat, idx){
   const lands = await lvrFile(town, '_土地'), zk = r => r[24] || '未登載';
   const zones = Object.entries(lands.reduce((m, r) => (m[zk(r)] = (m[zk(r)] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1]);
   const z = p.lvrZone && zones.some(([k]) => k === p.lvrZone) ? p.lvrZone : '';
-  const zf = list => z ? list.filter(r => zk(r) === z) : list, zt = z ? `・使用分區「${z}」` : '・不分使用分區';
+  const PUB = /道路|公園|綠地|學校|廣場|停車場|兒童遊樂|溝渠|河川|公共設施|機關用地|市場用地|墓|鐵路|水利/; // 公共設施用地價格不能拿來比，沒選分區時先排除
+  const zf = list => z ? list.filter(r => zk(r) === z) : list.filter(r => !PUB.test(zk(r))), zt = z ? `・使用分區「${z}」` : '・不分使用分區（已排除道路、公園等公共設施用地）';
   // 有地段：先比同地段（實價登錄的土地資料都有地段，最準），不足 3 筆再擴大到同區域
   const sn = t => toHalfW(t).replace(/\s/g, '').replace(/臺/g, '台');
   if (p.landSect){
