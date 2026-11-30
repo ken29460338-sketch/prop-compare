@@ -153,6 +153,11 @@ button.sec{background:var(--panel);border-color:var(--rule)}
 #tbl .rowh{position:sticky;left:0;z-index:1;min-width:190px;max-width:220px;font-weight:400;color:#3f3f38;white-space:nowrap}
 #tbl tbody .rowh{display:table-cell;font-size:18px}
 #tbl tbody .rowh .x{font-size:14px}
+#tbl .rowh .mv{float:right;display:inline-flex;flex-direction:column;margin-left:6px;opacity:.35;transition:opacity .15s}
+#tbl tr:hover .rowh .mv,#tbl .rowh .mv:focus-within{opacity:1}
+#tbl .rowh .mv button{border:0;background:none;padding:0 4px;font-size:10px;line-height:1.1;color:#6f7d63;cursor:pointer}
+#tbl .rowh .mv button:hover{color:#2f3a28}
+@media (hover:none){#tbl .rowh .mv{opacity:.8}}
 #tbl .rowh .ic{width:22px;height:22px;vertical-align:-5px;margin-right:10px;fill:none;stroke:#8a9a7c;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 #tbl thead .rowh{z-index:2;color:#fff;font-weight:500}
 #tbl td{min-width:230px;cursor:pointer;text-align:center;font-size:calc(16px * var(--fs,1.3))}
@@ -439,6 +444,9 @@ const ICONS = {
 };
 const iconSvg = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k] || ''}"/></svg>`;
 const SORTS = [['unit','扣車單價'],['price','總價'],['withPark','平均單價'],['area','登記坪數'],['age','屋齡'],['mgmtFee','管理費']];
+// 預設顯示的列（其他預設隱藏）：地址、登記坪數、主建物＋陽台、格局、屋齡、樓層、總戶數、建設公司、公共設施、車位、警衛／管理費、總價
+const DEFAULT_SHOW = ['address','area','mainBal','layout','age','floor','units','builder','pubFac','park','mgmt','total'];
+const DEFAULT_HIDE_ALL = () => ROWS.map(r => r.k).filter(k => !DEFAULT_SHOW.includes(k));
 const DEFAULT_HIDE = ['direction','memo','title','land','landUnit','road','ptype','pubRatio','landLot','zone','ratio','builder','pubFac'];
 
 const SAMPLE = [
@@ -460,6 +468,15 @@ if (!store.get('pc-hideV10', false)){ hide = [...new Set([...hide, 'builder', 'p
 if (!store.get('pc-hideV9', false)){ hide = [...new Set([...hide, 'ratio'])]; store.set('pc-hide3', hide); store.set('pc-hideV9', true); } // 建蔽率／容積率預設隱藏
 if (!store.get('pc-hideV8', false)){ hide = [...new Set([...hide, 'zone'])]; store.set('pc-hide3', hide); store.set('pc-hideV8', true); } // 使用分區預設隱藏
 if (!store.get('pc-hideV7', false)){ hide = [...new Set([...hide, 'landLot'])]; store.set('pc-hide3', hide); store.set('pc-hideV7', true); } // 地段地號預設隱藏（土地物件可點開）
+if (!store.get('pc-hideV11', false)){ hide = DEFAULT_HIDE_ALL(); store.set('pc-hide3', hide); store.set('pc-hideV11', true); } // 2026-11-30 新預設欄位（每人套用一次，之後可自己開關）
+// 列的順序：每個人可以自己上下調整（存在自己的瀏覽器）
+let rowOrder = store.get('pc-rowOrder', null);
+const orderedRows = () => { if (!Array.isArray(rowOrder) || !rowOrder.length) return ROWS; const ix = k => { const i = rowOrder.indexOf(k); return i < 0 ? 1000 + ROWS.findIndex(r => r.k === k) : i; }; return ROWS.slice().sort((a, b) => ix(a.k) - ix(b.k)); };
+function moveRow(k, dir){
+  const vis = visibleRows().map(r => r.k), i = vis.indexOf(k), j = i + dir; if (i < 0 || j < 0 || j >= vis.length) return;
+  const all = orderedRows().map(r => r.k), a = all.indexOf(k), b = all.indexOf(vis[j]);
+  [all[a], all[b]] = [all[b], all[a]]; rowOrder = all; store.set('pc-rowOrder', rowOrder); render();
+}
 let sortKey = 'unit', sortAsc = true;
 let fontScale = store.get('pc-fs', 1.3); // 比較表內容字體倍率（總價列不受影響）
 let lastCanvas = null, replaceMode = false;
@@ -548,7 +565,7 @@ function save(){ if (!isSample) sess.set('pc-props', props); }
 
 // ---- render ----
 const needLot = p => { try { return !p.landSect && isLandType(p) && catOf(p) === 'land'; } catch(e){ return false; } };
-function visibleRows(){ const miss = props.some(needLot); return ROWS.filter(r => !hide.includes(r.k) || (miss && r.k === 'landLot')); } // 土地沒填地段地號：這列自動打開提醒
+function visibleRows(){ const miss = props.some(needLot); return orderedRows().filter(r => !hide.includes(r.k) || (miss && r.k === 'landLot')); } // 土地沒填地段地號：這列自動打開提醒
 function sorted(){
   const val = p => { if (sortKey === 'withPark' || sortKey === 'unit') return calc(p)[sortKey]; return num(p[sortKey]); };
   return props.slice().sort((a,b) => { const x = val(a), y = val(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return sortAsc ? x - y : y - x; });
@@ -556,10 +573,11 @@ function sorted(){
 function bestId(){ let b = null, v = Infinity; for (const p of props){ const u = calc(p).unit; if (u != null && u < v){ v = u; b = p.id; } } return b; }
 
 function renderCols(){
-  const hidden = ROWS.filter(r => hide.includes(r.k));
+  const hidden = orderedRows().filter(r => hide.includes(r.k));
   $('cols').innerHTML = `<label class="srtl">排序 <select id="sortSel">${SORTS.map(([k,l]) => `<option value="${k}" ${k===sortKey?'selected':''}>${l}</option>`).join('')}</select></label>
     <button class="s" id="sortDir">${sortAsc ? '由低到高' : '由高到低'}</button>
     <label class="srtl">字體大小 <select id="fsSel">${[[1,'標準'],[1.15,'大'],[1.3,'特大'],[1.45,'超大']].map(([v,l]) => `<option value="${v}" ${v===fontScale?'selected':''}>${l}</option>`).join('')}</select></label>` +
+    `<button class="s" id="rowReset" title="欄位顯示和順序恢復成預設">恢復預設欄位</button>` +
     (hidden.length ? `<span class="msg">已隱藏：</span>` + hidden.map(r => `<button class="s" data-show="${r.k}">${esc(r.l)} ↺</button>`).join('') : '');
 }
 const dropTxt = p => (num(p.origPrice) && num(p.price) && num(p.origPrice) > num(p.price)) ? `原 ${fN(num(p.origPrice))} 萬，降 ${fN(num(p.origPrice) - num(p.price))} 萬` : '';
@@ -579,7 +597,7 @@ function render(){
       const link = p.url && /^https:\/\//.test(p.url) ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.code)}</a>` : esc(p.code || '');
       return `<th class="colh ${p.id===best?'bc':''}"><div class="chd"><b>${esc(p.title || p.community || p.code || '未命名')}</b><button class="x" data-del="${esc(p.id)}" aria-label="刪除這間">✕</button></div><span class="msg">${link}${p.id===best?' <span class="tag">扣車最低</span>':''} <span data-st="${esc(p.id)}">${esc(p._st||'')}</span></span></th>`;
     }).join('') + '</tr></thead>';
-    const body = '<tbody>' + rows.map(r => `<tr class="${r.strong ? 'st' : ''}"><th class="rowh"><button class="x" data-hide="${r.k}" aria-label="隱藏這列">⊗</button>${iconSvg(r.icon)}<span>${esc(r.l)}</span></th>` +
+    const body = '<tbody>' + rows.map(r => `<tr class="${r.strong ? 'st' : ''}"><th class="rowh"><button class="x" data-hide="${r.k}" aria-label="隱藏這列">⊗</button>${iconSvg(r.icon)}<span>${esc(r.l)}</span><span class="mv"><button data-mv="${r.k}" data-d="-1" aria-label="往上移" title="往上移">▲</button><button data-mv="${r.k}" data-d="1" aria-label="往下移" title="往下移">▼</button></span></th>` +
       list.map(p => `<td class="${p.id===best?'bc':''}" data-id="${esc(p.id)}" data-row="${r.k}" tabindex="0">${cellHtml(p, r)}</td>`).join('') + '</tr>').join('') + '</tbody>';
     $('tbl').innerHTML = head + body;
     $('tbl').style.setProperty('--fs', fontScale);
@@ -671,6 +689,7 @@ function closeEditor(td){
 }
 $('tbl').addEventListener('click', e => {
   const d = e.target.closest('[data-del]'); if (d){ props = props.filter(p => p.id !== d.dataset.del); isSample = false; save(); render(); return; }
+  const mv = e.target.closest('[data-mv]'); if (mv){ moveRow(mv.dataset.mv, +mv.dataset.d); return; }
   const h = e.target.closest('[data-hide]'); if (h){ hide = [...hide, h.dataset.hide]; store.set('pc-hide3', hide); render(); return; }
   if (e.target.closest('a')) return;
   const td = e.target.closest('td[data-row]'); if (td) openEditor(td);
@@ -691,6 +710,7 @@ $('cols').addEventListener('change', e => {
 });
 $('cols').addEventListener('click', e => {
   if (e.target.id === 'sortDir'){ sortAsc = !sortAsc; render(); return; }
+  if (e.target.closest('#rowReset')){ hide = DEFAULT_HIDE_ALL(); store.set('pc-hide3', hide); rowOrder = null; store.set('pc-rowOrder', null); render(); return; }
   const b = e.target.closest('[data-show]'); if (b){ hide = hide.filter(x => x !== b.dataset.show); store.set('pc-hide3', hide); render(); }
 });
 ['agent','phone','store','client','note'].forEach(id => {
@@ -1248,7 +1268,7 @@ $('shImg').addEventListener('click', async () => {
 });
 
 // ---- share link: whole report packed into the URL hash ----
-const KEEP = ['builder','pubFac','lvrSpan','zone','zoneAuto','zoneAutoAll','bcr','far','farMax','landSect','landNo','landDist','landArea','landUnit','roadWidth','parkNo','elevators','balcony','guard','unitsPerFloor','layoutImage','lat','lng','code','title','community','address','price','origPrice','area','mainArea','age','floor','layout','direction','parkType','parkArea','parkPrice','parkEst','mgmtFee','units','elevator','builtDate','parkNo','memo','url'];
+const KEEP = ['sinyiType','builder','pubFac','lvrSpan','zone','zoneAuto','zoneAutoAll','bcr','far','farMax','landSect','landNo','landDist','landArea','landUnit','roadWidth','parkNo','elevators','balcony','guard','unitsPerFloor','layoutImage','lat','lng','code','title','community','address','price','origPrice','area','mainArea','age','floor','layout','direction','parkType','parkArea','parkPrice','parkEst','mgmtFee','units','elevator','builtDate','parkNo','memo','url'];
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
 async function pack(obj){
@@ -1547,7 +1567,7 @@ function applyOfficial(p, d){
     parkPrice: num((S(d.parking).match(/([\d,.]+)\s*萬/) || (S(d.parkPriceSource) + S(d.uniPrice)).match(/車位[^\d]*([\d,.]+)\s*萬/) || [])[1]),
     age: num(d.age), floor: d.floor ? `${S(d.floor)}樓/${S(d.floors)}樓` : '', layout: S(d.totalLayout || d.layout),
     direction: S(d.buildingFront), guard: S(d.hasmanager), mgmtFee: num((S(d.monthlyFee).match(/([\d,]+)\s*元/) || [])[1]),
-    lat: num(d.latitude), lng: num(d.longitude), layoutImage: S(d.layoutImage), isLand: +d.objectType === 3, units: num(d.commHouseCount), builder: S(d.commBuilder), pubFac: S(d.commPublic)
+    lat: num(d.latitude), lng: num(d.longitude), layoutImage: S(d.layoutImage), isLand: +d.objectType === 3, sinyiType: ({L: 'tower', M: 'mansion', A: 'apt', D: 'house', C: 'suite'})[[].concat(d.houselandtype || [])[0]] || '', units: num(d.commHouseCount), builder: S(d.commBuilder), pubFac: S(d.commPublic)
   } : d;
   if (v.isLand && !p.ptype) p.ptype = '土地'; // 信義官網物件類型 3＝土地
   if (num(v.price)) { p.price = num(v.price); if (num(v.origPrice)) p.origPrice = num(v.origPrice); }
@@ -1555,6 +1575,7 @@ function applyOfficial(p, d){
   if (num(v.landUnit) != null && num(p.landUnit) == null) p.landUnit = num(v.landUnit);
   if (num(v.parkPrice) && !num(p.parkPrice)) { p.parkPrice = num(v.parkPrice); p.parkEst = false; }
   if (num(v.units) && num(p.units) == null) p.units = num(v.units);
+  if (v.sinyiType) p.sinyiType = v.sinyiType; // 信義官網標示的類型（L 大樓、M 華廈、A 公寓、D 透天、C 套房）
   for (const k of ['builder','pubFac']) if (S(v[k]) && !S(p[k])) p[k] = S(v[k]); // 建設公司、公共設施：社區資訊頁有寫就帶入，已填的不覆蓋 // 總戶數：信義社區資訊頁有寫就帶入，同仁已填的不覆蓋
   for (const k of ['floor','layout','direction','community','parkType','guard']) if (S(v[k])) p[k] = S(v[k]);
   if (/^https:\/\/res\.sinyi\.com\.tw\//.test(v.layoutImage || '')) p.layoutImage = v.layoutImage;
@@ -1968,7 +1989,9 @@ function shopGuess(p){
   if (floors && floors <= 5 && num(p.landArea) >= 10) return {cat: 'shoph', sure: false};
   return {cat: 'shop', sure: false};
 }
-const catOf = p => catFromLabel(p.ptype) || (/店面|店鋪/.test(p.ptype || '') ? shopGuess(p).cat : '') || ({condo: 'tower'}[p.lvrCat] || p.lvrCat) || autoCat(p);
+// 信義官網的物件類型（大樓／華廈／公寓／透天／套房）優先；沒有才用系統自動判斷。店面、辦公、土地仍以系統判斷為準
+const sinyiCat = p => { const a = autoCat(p); return p.sinyiType && ['tower','mansion','apt','house','suite'].includes(a) ? p.sinyiType : a; };
+const catOf = p => catFromLabel(p.ptype) || (/店面|店鋪/.test(p.ptype || '') ? shopGuess(p).cat : '') || ({condo: 'tower'}[p.lvrCat] || p.lvrCat) || sinyiCat(p);
 const lvrCat = catOf;
 async function lvrFile(town, name){ return lvrRoad(town, name); }
 const landPing = r => r[22] ? r[22] * 0.3025 : null; // ㎡→坪（先用未四捨五入的坪數算單價）
