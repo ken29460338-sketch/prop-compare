@@ -2312,7 +2312,7 @@ $('lvrSec').addEventListener('click', e => {
 });
 // 行情地址：系統抓不到或抓錯時，同仁可以自己輸入地址重新查（和帶看路線的地址同一個，會一起重新定位）
 function lvrAddrRow(p){
-  return `<div class="row" style="gap:8px;align-items:center;margin:2px 0 8px;flex-wrap:wrap"><label class="msg" style="font-size:13px;margin:0" for="la-${esc(p.id)}">行情地址</label><input id="la-${esc(p.id)}" data-lvraddr="${esc(p.id)}" value="${esc(p.tourAddr || p.address || '')}" placeholder="例：台中市西區精誠路332號" style="flex:1;min-width:220px;max-width:420px;font-size:14px;padding:5px 8px"><button class="s" data-lvrgo="${esc(p.id)}" style="font-size:13px">用這個地址重新查</button>${p.id === 'quick' ? '' : `<button class="s${p.lvrSpan ? ' on' : ''}" data-lvrspan="${esc(p.id)}" title="只改這一間的成交期間；不設定就跟上方的期間" style="font-size:13px;margin-left:auto">期間：${p.lvrSpan ? esc(String(p.lvrSpan).replace(/^r(\d+)-(\d+)$/, '$1–$2 年')) : '自訂'}</button>`}</div>`;
+  return `<div class="row" style="gap:8px;align-items:center;margin:2px 0 8px;flex-wrap:wrap"><label class="msg" style="font-size:13px;margin:0" for="la-${esc(p.id)}">行情地址</label><input id="la-${esc(p.id)}" data-lvraddr="${esc(p.id)}" value="${esc(p.tourAddr || p.address || '')}" placeholder="例：台中市西區精誠路332號" style="flex:1;min-width:220px;max-width:420px;font-size:14px;padding:5px 8px"><button class="s" data-lvrgo="${esc(p.id)}" style="font-size:13px">用這個地址重新查</button>${p.id === 'quick' ? '' : `<button class="s${p.lvrSpan ? ' on' : ''}" data-lvrspan="${esc(p.id)}" title="只改這一間的成交期間；不設定就跟上方的期間" style="font-size:13px">個別行情期間${p.lvrSpan ? '：' + esc(String(p.lvrSpan).replace(/^r(\d+)-(\d+)$/, '$1–$2 年')) : ''}</button>`}</div>`;
 }
 async function lvrUseAddr(id){
   const p = props.find(q => q.id === id), inp = document.querySelector(`[data-lvraddr="${CSS.escape(id)}"]`);
