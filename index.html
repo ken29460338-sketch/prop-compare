@@ -1244,7 +1244,7 @@ $('shImg').addEventListener('click', async () => {
 });
 
 // ---- share link: whole report packed into the URL hash ----
-const KEEP = ['zone','zoneAuto','zoneAutoAll','bcr','far','farMax','landSect','landNo','landDist','landArea','landUnit','roadWidth','parkNo','elevators','balcony','guard','unitsPerFloor','layoutImage','lat','lng','code','title','community','address','price','origPrice','area','mainArea','age','floor','layout','direction','parkType','parkArea','parkPrice','parkEst','mgmtFee','units','elevator','builtDate','parkNo','memo','url'];
+const KEEP = ['lvrSpan','zone','zoneAuto','zoneAutoAll','bcr','far','farMax','landSect','landNo','landDist','landArea','landUnit','roadWidth','parkNo','elevators','balcony','guard','unitsPerFloor','layoutImage','lat','lng','code','title','community','address','price','origPrice','area','mainArea','age','floor','layout','direction','parkType','parkArea','parkPrice','parkEst','mgmtFee','units','elevator','builtDate','parkNo','memo','url'];
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
 async function pack(obj){
@@ -1543,13 +1543,14 @@ function applyOfficial(p, d){
     parkPrice: num((S(d.parking).match(/([\d,.]+)\s*萬/) || (S(d.parkPriceSource) + S(d.uniPrice)).match(/車位[^\d]*([\d,.]+)\s*萬/) || [])[1]),
     age: num(d.age), floor: d.floor ? `${S(d.floor)}樓/${S(d.floors)}樓` : '', layout: S(d.totalLayout || d.layout),
     direction: S(d.buildingFront), guard: S(d.hasmanager), mgmtFee: num((S(d.monthlyFee).match(/([\d,]+)\s*元/) || [])[1]),
-    lat: num(d.latitude), lng: num(d.longitude), layoutImage: S(d.layoutImage), isLand: +d.objectType === 3
+    lat: num(d.latitude), lng: num(d.longitude), layoutImage: S(d.layoutImage), isLand: +d.objectType === 3, units: num(d.commHouseCount)
   } : d;
   if (v.isLand && !p.ptype) p.ptype = '土地'; // 信義官網物件類型 3＝土地
   if (num(v.price)) { p.price = num(v.price); if (num(v.origPrice)) p.origPrice = num(v.origPrice); }
   for (const k of ['area','mainArea','balcony','age','parkArea','mgmtFee','landArea']) if (num(v[k]) != null) p[k] = num(v[k]);
   if (num(v.landUnit) != null && num(p.landUnit) == null) p.landUnit = num(v.landUnit);
   if (num(v.parkPrice) && !num(p.parkPrice)) { p.parkPrice = num(v.parkPrice); p.parkEst = false; }
+  if (num(v.units) && num(p.units) == null) p.units = num(v.units); // 總戶數：信義社區資訊頁有寫就帶入，同仁已填的不覆蓋
   for (const k of ['floor','layout','direction','community','parkType','guard']) if (S(v[k])) p[k] = S(v[k]);
   if (/^https:\/\/res\.sinyi\.com\.tw\//.test(v.layoutImage || '')) p.layoutImage = v.layoutImage;
   if (!p.addrManual && S(v.address) && (!p.address || S(v.address).includes(p.address))) p.address = S(v.address);
@@ -1881,24 +1882,26 @@ function syncCustomBtns(){
 }
 const customOn = (g, cur) => g === 'span' ? !!spanRange() : g === 'age' ? !isStdAge(cur) : false;
 // 自訂區間的小視窗：期間填民國年，屋齡填年數
-function openCustom(g, btn, after){
+function openCustom(g, btn, after, forP){ // forP：只改這一間物件的期間（行情區每間右邊的「期間：自訂」）
   let f = $('custForm'); if (f) f.remove();
   f = document.createElement('div'); f.id = 'custForm';
   const r = btn.getBoundingClientRect();
   Object.assign(f.style, {position: 'absolute', left: Math.max(8, r.left + scrollX - 40) + 'px', top: (r.bottom + scrollY + 6) + 'px', zIndex: 999, background: '#fffdf8', border: '1px solid #cfc8b8', borderRadius: '10px', boxShadow: '0 4px 16px rgba(0,0,0,.15)', padding: '12px 14px', fontSize: '14px'});
-  const now = rocNow() / 10000 | 0, c = spanRange(), [alo, ahi] = isStdAge(lvrAge) ? ['', ''] : lvrAge.split('-');
+  const now = rocNow() / 10000 | 0, c = forP ? ((String(forP.lvrSpan || '').match(/^r(\d{2,3})-(\d{2,3})$/) || []).slice(1).map(Number).filter(Boolean)) : spanRange(), [alo, ahi] = isStdAge(lvrAge) ? ['', ''] : lvrAge.split('-');
   f.innerHTML = g === 'span'
-    ? `<div style="margin-bottom:8px">自訂成交期間（民國年）</div><input type="number" id="cfA" value="${c ? c[0] : now - 2}" min="101" max="${now}" style="width:80px"> 年 ～ <input type="number" id="cfB" value="${c ? c[1] : now}" min="101" max="${now}" style="width:80px"> 年`
+    ? `<div style="margin-bottom:8px">${forP ? '這一間的成交期間（民國年）' : '自訂成交期間（民國年）'}</div><input type="number" id="cfA" value="${c && c.length ? c[0] : now - 2}" min="101" max="${now}" style="width:80px"> 年 ～ <input type="number" id="cfB" value="${c && c.length ? c[1] : now}" min="101" max="${now}" style="width:80px"> 年`
     : `<div style="margin-bottom:8px">自訂屋齡（成交當時）</div><input type="number" id="cfA" value="${alo}" min="0" max="80" placeholder="0" style="width:70px"> 年 ～ <input type="number" id="cfB" value="${ahi}" min="0" max="80" placeholder="不限" style="width:70px"> 年`;
-  f.innerHTML += `<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end"><button class="s" id="cfX">取消</button><button id="cfOk">套用</button></div><p class="msg" id="cfM" style="margin:6px 0 0;font-size:12px"></p>`;
+  f.innerHTML += `<div style="margin-top:10px;display:flex;gap:8px;justify-content:flex-end">${forP && forP.lvrSpan ? '<button class="s" id="cfC">改回跟上方</button>' : ''}<button class="s" id="cfX">取消</button><button id="cfOk">套用</button></div><p class="msg" id="cfM" style="margin:6px 0 0;font-size:12px"></p>`;
   document.body.appendChild(f); f.querySelector('#cfA').focus();
   const close = () => f.remove();
   f.querySelector('#cfX').onclick = close;
+  if (f.querySelector('#cfC')) f.querySelector('#cfC').onclick = () => { delete forP.lvrSpan; save(); close(); after(); };
   const ok = () => {
     let a = num(f.querySelector('#cfA').value), b = num(f.querySelector('#cfB').value);
     if (g === 'span'){
       if (a == null || b == null){ f.querySelector('#cfM').textContent = '請填起訖年份，例如 110 ～ 113。'; return; }
       if (a > b) [a, b] = [b, a]; a = Math.max(101, Math.round(a)); b = Math.min(now, Math.round(b));
+      if (forP){ forP.lvrSpan = `r${a}-${b}`; save(); close(); after(); return; }
       lvrSpan = `r${a}-${b}`; store.set('pc-lvrSpan', lvrSpan);
     } else {
       if (a == null && b == null){ f.querySelector('#cfM').textContent = '至少填一邊，例如 8 ～ 12，或只填 8（8 年以上）。'; return; }
@@ -2246,7 +2249,9 @@ async function renderLvrInner(){
   const run = ++lvrRun, idx = await lvrIndex();
   if (!idx){ $('lvrList').innerHTML = '<p class="msg">實價登錄資料還在整理中（每月 2、12、22 日自動更新），稍後再回來看。</p>'; $('lvrNote').textContent = ''; return; }
   const out = [];
+  try {
   for (const [i, p] of list.entries()){
+    lvrSpan = p.lvrSpan || store.get('pc-lvrSpan', 'auto'); // 這一間有自己的期間就用它，否則跟上方
     const cat = lvrCat(p);
     const pick = `<select data-lvrcat="${esc(p.id)}" aria-label="行情版本" style="width:auto;margin-left:8px;font-size:13px;padding:2px 6px">${Object.entries(LVR_CAT).map(([k, v]) => `<option value="${k}" ${k === cat ? 'selected' : ''}>${v}版</option>`).join('')}</select>`;
     const name = esc(p.community || p.title || p.code || '物件') + pick;
@@ -2278,6 +2283,7 @@ async function renderLvrInner(){
     if (!L.length){ out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}<p class="msg">${hit.length ? `${label}沒有成交，按「全部」看更早的紀錄（共 ${hit.length} 筆）。` : `實價登錄查無這個社區的成交（${esc(how || loc.road)}）。`}</p></div>`); continue; }
     out.push(`<div class="blk"><h3>${i + 1}. ${name}</h3>${lvrAddrRow(p)}${condoTable(p, L.map(r => ({road: (cr && cr.roadOf.get(r)) || loc.road, r})), `${how}｜${label} ${L.length} 筆`)}</div>`);
   }
+  } finally { lvrSpan = store.get('pc-lvrSpan', 'auto'); } // 換回上方的期間設定
   if (run !== lvrRun) return;
   save();
   $('lvrList').innerHTML = out.join('');
@@ -2295,13 +2301,18 @@ $('lvrSec').addEventListener('change', e => {
   p.lvrZone = z.value; save(); renderLvr();
 });
 $('lvrSec').addEventListener('click', e => {
+  const b = e.target.closest('[data-lvrspan]'); if (!b) return;
+  const p = props.find(q => q.id === b.dataset.lvrspan); if (!p) return;
+  openCustom('span', b, () => renderLvr(), p);
+});
+$('lvrSec').addEventListener('click', e => {
   const b = e.target.closest('[data-158]'); if (!b) return;
   const p = props.find(q => q.id === b.dataset['158']); if (!p) return;
   const t = open158(p); b.textContent = `已複製「${t}」`; setTimeout(() => { b.textContent = '到158查詢'; }, 4000);
 });
 // 行情地址：系統抓不到或抓錯時，同仁可以自己輸入地址重新查（和帶看路線的地址同一個，會一起重新定位）
 function lvrAddrRow(p){
-  return `<div class="row" style="gap:8px;align-items:center;margin:2px 0 8px;flex-wrap:wrap"><label class="msg" style="font-size:13px;margin:0" for="la-${esc(p.id)}">行情地址</label><input id="la-${esc(p.id)}" data-lvraddr="${esc(p.id)}" value="${esc(p.tourAddr || p.address || '')}" placeholder="例：台中市西區精誠路332號" style="flex:1;min-width:220px;max-width:420px;font-size:14px;padding:5px 8px"><button class="s" data-lvrgo="${esc(p.id)}" style="font-size:13px">用這個地址重新查</button></div>`;
+  return `<div class="row" style="gap:8px;align-items:center;margin:2px 0 8px;flex-wrap:wrap"><label class="msg" style="font-size:13px;margin:0" for="la-${esc(p.id)}">行情地址</label><input id="la-${esc(p.id)}" data-lvraddr="${esc(p.id)}" value="${esc(p.tourAddr || p.address || '')}" placeholder="例：台中市西區精誠路332號" style="flex:1;min-width:220px;max-width:420px;font-size:14px;padding:5px 8px"><button class="s" data-lvrgo="${esc(p.id)}" style="font-size:13px">用這個地址重新查</button>${p.id === 'quick' ? '' : `<button class="s${p.lvrSpan ? ' on' : ''}" data-lvrspan="${esc(p.id)}" title="只改這一間的成交期間；不設定就跟上方的期間" style="font-size:13px;margin-left:auto">期間：${p.lvrSpan ? esc(String(p.lvrSpan).replace(/^r(\d+)-(\d+)$/, '$1–$2 年')) : '自訂'}</button>`}</div>`;
 }
 async function lvrUseAddr(id){
   const p = props.find(q => q.id === id), inp = document.querySelector(`[data-lvraddr="${CSS.escape(id)}"]`);
