@@ -153,7 +153,8 @@ button.sec{background:var(--panel);border-color:var(--rule)}
 #tbl .rowh{position:sticky;left:0;z-index:1;min-width:190px;max-width:220px;font-weight:400;color:#3f3f38;white-space:nowrap}
 #tbl tbody .rowh{display:table-cell;font-size:18px}
 #tbl tbody .rowh .x{font-size:14px}
-#tbl .rowh .mv{float:right;display:inline-flex;flex-direction:column;margin-left:6px;opacity:.35;transition:opacity .15s}
+#tbl tbody .rowh{padding-right:30px}
+#tbl .rowh .mv{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:2px;opacity:.35;transition:opacity .15s}
 #tbl tr:hover .rowh .mv,#tbl .rowh .mv:focus-within{opacity:1}
 #tbl .rowh .mv button{border:0;background:none;padding:0 4px;font-size:10px;line-height:1.1;color:#6f7d63;cursor:pointer}
 #tbl .rowh .mv button:hover{color:#2f3a28}
