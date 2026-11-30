@@ -366,7 +366,7 @@ const isCode = c => /^[0-9A-Z]{4,8}$/.test(c || '');
 const FIELD = {
   title:{l:'案名'}, community:{l:'社區'}, area:{l:'登記坪數',n:1}, mainArea:{l:'主建物',n:1}, balcony:{l:'陽台',n:1},
   layout:{l:'格局',ph:'3房2廳2衛'}, builtDate:{l:'完成日',ph:'2016/05'}, age:{l:'屋齡(年)',n:1}, floor:{l:'樓層',ph:'8樓/12樓'},
-  unitsPerFloor:{l:'該層戶數',n:1}, units:{l:'總戶數',n:1}, parkType:{l:'車位類型',ph:'坡道平面／無'}, parkArea:{l:'車位坪數',n:1},
+  unitsPerFloor:{l:'該層戶數',n:1}, units:{l:'總戶數',n:1}, builder:{l:'建設公司',ph:'例：惠宇建設'}, pubFac:{l:'公共設施',ph:'例：花園、健身房、交誼廳'}, parkType:{l:'車位類型',ph:'坡道平面／無'}, parkArea:{l:'車位坪數',n:1},
   parkPrice:{l:'車位價(萬)',n:1}, parkNo:{l:'車位編號',ph:'B2-68、B2-69'}, landArea:{l:'土地坪數',n:1}, landSect:{l:'地段',ph:'例：土庫段'}, landNo:{l:'地號',ph:'例：61'}, zone:{l:'使用分區',ph:'例：住宅區（住二）'}, bcr:{l:'建蔽率(%)',ph:'例：60'}, far:{l:'容積率(%)',ph:'例：220'}, landUnit:{l:'地坪單價(萬)',n:1,ph:'空白＝自動計算'}, roadWidth:{l:'路寬',ph:'8米'}, elevators:{l:'電梯(部)',n:1}, guard:{l:'警衛',ph:'全天候'}, mgmtFee:{l:'管理費(元/月)',n:1}, address:{l:'地址'},
   direction:{l:'朝向'}, memo:{l:'備註'}, price:{l:'總價(萬)',n:1}, ptype:{l:'房屋類型',ph:'住宅大樓／華廈／公寓／透天／店面（大樓）／店面（透天）／辦公大樓／套房／土地'}
 };
@@ -391,12 +391,14 @@ const ROWS = [
     const v = num(p.landUnit) != null ? num(p.landUnit) : (num(p.price) && num(p.landArea) ? num(p.price) / num(p.landArea) : null);
     return v != null ? `約${f2(v)}萬/坪` : ''; }},
   {k:'road', l:'門前道路寬', f:['roadWidth'], icon:'road', show:p => { const t = String(p.roadWidth ?? '').trim(); return !t ? '' : /^[\d.]+$/.test(t) ? `${t}米` : t; }},
-  {k:'ptype', l:'房屋類型', f:['ptype'], icon:'bldg', show:p => { try { if (p.ptype && catFromLabel(p.ptype)) return LVR_CAT[catFromLabel(p.ptype)]; const c = catOf(p), unsure = (c === 'shop' || c === 'shoph') && !shopGuess(p).sure; if (inImage) return LVR_CAT[c]; return `${LVR_CAT[c]}（${unsure ? '無法確定，請點此選大樓店面或透天店面' : '自動判斷'}）`; } catch(e){ return p.ptype || ''; } }},
+  {k:'ptype', l:'房屋類型', f:['ptype'], icon:'bldg', show:p => { try { if (p.ptype && catFromLabel(p.ptype)) return LVR_CAT[catFromLabel(p.ptype)]; const c = catOf(p), unsure = (c === 'shop' || c === 'shoph') && !shopGuess(p).sure; if (inImage || !unsure) return LVR_CAT[c]; return `${LVR_CAT[c]}（無法確定，請點此選大樓店面或透天店面）`; } catch(e){ return p.ptype || ''; } }},
   {k:'layout', l:'格局', f:['layout'], icon:'sofa', show:p => p.layout || ''},
   {k:'age', l:'屋齡', f:['age'], icon:'cal', show:p => num(p.age) != null ? `${nf(num(p.age))}年` : ''},
   {k:'floor', l:'樓層', f:['floor'], icon:'bldg', show:p => String(p.floor || '').replace(/\s*[\/／]\s*/g, ' / ')},
   {k:'upf', l:'該層戶數', f:['unitsPerFloor','elevators'], icon:'people', show:p => [num(p.unitsPerFloor) != null ? `${nf(num(p.unitsPerFloor))}戶` : '', num(p.elevators) != null ? `${nf(num(p.elevators))}部電梯` : ''].filter(Boolean).join(' / ')},
   {k:'units', l:'總戶數', f:['units'], icon:'group', show:p => num(p.units) != null ? `${nf(num(p.units))}戶` : ''},
+  {k:'builder', l:'建設公司', f:['builder'], icon:'bldg', show:p => p.builder || ''},
+  {k:'pubFac', l:'公共設施', f:['pubFac'], icon:'group', show:p => p.pubFac || '', small:p => String(p.pubFac || '').length > 14}, // 公設很多時用小字
   {k:'park', l:'車位資料', f:['parkType','parkNo','parkArea','parkPrice'], icon:'car', show:p => {
     const t = String(p.parkType || '').trim(); if (!t) return ''; if (t === '無' || t === '無車位') return '無車位';
     let s = t.replace(/車位$/, '') + (p.parkNo ? ' ' + p.parkNo : '');
@@ -437,7 +439,7 @@ const ICONS = {
 };
 const iconSvg = k => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k] || ''}"/></svg>`;
 const SORTS = [['unit','扣車單價'],['price','總價'],['withPark','平均單價'],['area','登記坪數'],['age','屋齡'],['mgmtFee','管理費']];
-const DEFAULT_HIDE = ['direction','memo','title','land','landUnit','road','ptype','pubRatio','landLot','zone','ratio'];
+const DEFAULT_HIDE = ['direction','memo','title','land','landUnit','road','ptype','pubRatio','landLot','zone','ratio','builder','pubFac'];
 
 const SAMPLE = [
   {id:'s1',code:'範例1',title:'園道景觀三房平車',address:'台中市南區忠明南路',price:2180,origPrice:2380,area:56.2,mainArea:27.23,age:13.1,floor:'10樓/15樓',layout:'3房2廳2衛',parkType:'坡道平面',parkArea:9.01,parkPrice:250,mgmtFee:2845,elevator:'有'},
@@ -454,6 +456,7 @@ let hide = store.get('pc-hide3', DEFAULT_HIDE);
 if (!store.get('pc-hideV4', false)){ hide = [...new Set([...hide, 'land', 'landUnit', 'road'])]; store.set('pc-hide3', hide); store.set('pc-hideV4', true); }
 if (!store.get('pc-hideV5', false)){ hide = [...new Set([...hide, 'ptype'])]; store.set('pc-hide3', hide); store.set('pc-hideV5', true); } // 房屋類型預設隱藏
 if (!store.get('pc-hideV6', false)){ hide = [...new Set([...hide, 'pubRatio'])]; store.set('pc-hide3', hide); store.set('pc-hideV6', true); } // 公設比預設隱藏
+if (!store.get('pc-hideV10', false)){ hide = [...new Set([...hide, 'builder', 'pubFac'])]; store.set('pc-hide3', hide); store.set('pc-hideV10', true); } // 建設公司、公共設施預設隱藏
 if (!store.get('pc-hideV9', false)){ hide = [...new Set([...hide, 'ratio'])]; store.set('pc-hide3', hide); store.set('pc-hideV9', true); } // 建蔽率／容積率預設隱藏
 if (!store.get('pc-hideV8', false)){ hide = [...new Set([...hide, 'zone'])]; store.set('pc-hide3', hide); store.set('pc-hideV8', true); } // 使用分區預設隱藏
 if (!store.get('pc-hideV7', false)){ hide = [...new Set([...hide, 'landLot'])]; store.set('pc-hide3', hide); store.set('pc-hideV7', true); } // 地段地號預設隱藏（土地物件可點開）
@@ -565,7 +568,7 @@ function cellHtml(p, r){
   let extra = '';
   if (r.k === 'total' && num(p.origPrice) && num(p.price) && num(p.origPrice) > num(p.price)) extra = `<span class="drop n">原 ${fN(num(p.origPrice))} 萬，降 ${fN(num(p.origPrice) - num(p.price))} 萬</span>`;
   const subWarn = r.k === 'total' && (isLandType(p) ? !landUnitOf(p) : !calc(p).unit);
-  return t ? `<span class="mn">${esc(t)}</span>${sub ? `<span class="sb ${subWarn ? 'warn' : ''}">${esc(sub)}</span>` : ''}${extra}` : '<span class="ph">點此填寫</span>';
+  return t ? `<span class="mn"${r.small && r.small(p) ? ' style="font-size:.72em;line-height:1.45;white-space:normal"' : ''}>${esc(t)}</span>${sub ? `<span class="sb ${subWarn ? 'warn' : ''}">${esc(sub)}</span>` : ''}${extra}` : '<span class="ph">點此填寫</span>';
 }
 function render(){
   renderCols();
@@ -754,10 +757,10 @@ function drawImageInner(opt = {}){ // opt.cv：畫到別的畫布（PDF 用）�
   const MW = CW - 48;
   const cv = opt.cv || $('cv'), mctx = cv.getContext('2d');
   let VF, LH, rowH, bodyH, H;
-  const linesOf = (r, p) => { const t = r.show(p); if (!t) return []; const ls = wrap(mctx, t, MW - (r.k === 'address' ? 32 : 0), 2); const sub = r.sub ? r.sub(p) : ''; return sub ? ls.concat(wrap(mctx, sub, MW, 2)) : ls; }; // 小字說明最多兩行，不截斷
+  const linesOf = (r, p) => { const t = r.show(p); if (!t) return []; if (r.small && r.small(p)){ const f0 = mctx.font; mctx.font = `400 ${Math.round(VF * 0.72)}px ${FONT}`; const sl = wrap(mctx, t, MW, 4); mctx.font = f0; sl.sm = true; return sl; } const ls = wrap(mctx, t, MW - (r.k === 'address' ? 32 : 0), 2); const sub = r.sub ? r.sub(p) : ''; return sub ? ls.concat(wrap(mctx, sub, MW, 2)) : ls; }; // 小字說明最多兩行，不截斷
   const layout = k => {
     VF = Math.round(22 * fontScale * k); LH = Math.round(VF * 1.38); mctx.font = `400 ${VF}px ${FONT}`; rowH = {};
-    rows.forEach(r => { rowH[r.k] = r.k === 'total' ? (list.some(p => r.sub(p) && dropTxt(p)) ? 136 : 104) : Math.max(56, 26 + LH * Math.max(1, ...list.map(p => linesOf(r, p).length))); });
+    rows.forEach(r => { rowH[r.k] = r.k === 'total' ? (list.some(p => r.sub(p) && dropTxt(p)) ? 136 : 104) : Math.max(56, 26 + LH * Math.max(1, ...list.map(p => { const l = linesOf(r, p); return l.sm ? l.length * 0.75 : l.length; }))); });
     bodyH = rows.reduce((t, r) => t + rowH[r.k], 0); H = TOP + HH + bodyH + 24 + 92; return H;
   };
   let k = 1;
@@ -853,10 +856,11 @@ function drawImageInner(opt = {}){ // opt.cv：畫到別的畫布（PDF 用）�
       }
       // 物件內容置中，字體依「字體大小」設定
       ctx.font = `400 ${VF}px ${FONT}`; ctx.fillStyle = INK;
-      const ls = linesOf(r, p), cx = c.x + c.w / 2;
-      const y0 = y + h / 2 - (ls.length * LH) / 2 + LH * 0.72;
+      const ls = linesOf(r, p), cx = c.x + c.w / 2, lh = ls.sm ? LH * 0.75 : LH;
+      if (ls.sm) ctx.font = `400 ${Math.round(VF * 0.72)}px ${FONT}`; // 公共設施很多：小字
+      const y0 = y + h / 2 - (ls.length * lh) / 2 + lh * 0.72;
       ls.forEach((ln, j) => {
-        const ly = y0 + j * LH;
+        const ly = y0 + j * lh;
         if (r.k === 'address' && j === 0){
           const w = ctx.measureText(ln).width, sx = cx - (w + 30) / 2;
           drawIcon(ctx, 'pin', sx - 2, ly - VF * 0.95, Math.round(VF * 1.15), T.pin);
@@ -1244,7 +1248,7 @@ $('shImg').addEventListener('click', async () => {
 });
 
 // ---- share link: whole report packed into the URL hash ----
-const KEEP = ['lvrSpan','zone','zoneAuto','zoneAutoAll','bcr','far','farMax','landSect','landNo','landDist','landArea','landUnit','roadWidth','parkNo','elevators','balcony','guard','unitsPerFloor','layoutImage','lat','lng','code','title','community','address','price','origPrice','area','mainArea','age','floor','layout','direction','parkType','parkArea','parkPrice','parkEst','mgmtFee','units','elevator','builtDate','parkNo','memo','url'];
+const KEEP = ['builder','pubFac','lvrSpan','zone','zoneAuto','zoneAutoAll','bcr','far','farMax','landSect','landNo','landDist','landArea','landUnit','roadWidth','parkNo','elevators','balcony','guard','unitsPerFloor','layoutImage','lat','lng','code','title','community','address','price','origPrice','area','mainArea','age','floor','layout','direction','parkType','parkArea','parkPrice','parkEst','mgmtFee','units','elevator','builtDate','parkNo','memo','url'];
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
 async function pack(obj){
@@ -1543,14 +1547,15 @@ function applyOfficial(p, d){
     parkPrice: num((S(d.parking).match(/([\d,.]+)\s*萬/) || (S(d.parkPriceSource) + S(d.uniPrice)).match(/車位[^\d]*([\d,.]+)\s*萬/) || [])[1]),
     age: num(d.age), floor: d.floor ? `${S(d.floor)}樓/${S(d.floors)}樓` : '', layout: S(d.totalLayout || d.layout),
     direction: S(d.buildingFront), guard: S(d.hasmanager), mgmtFee: num((S(d.monthlyFee).match(/([\d,]+)\s*元/) || [])[1]),
-    lat: num(d.latitude), lng: num(d.longitude), layoutImage: S(d.layoutImage), isLand: +d.objectType === 3, units: num(d.commHouseCount)
+    lat: num(d.latitude), lng: num(d.longitude), layoutImage: S(d.layoutImage), isLand: +d.objectType === 3, units: num(d.commHouseCount), builder: S(d.commBuilder), pubFac: S(d.commPublic)
   } : d;
   if (v.isLand && !p.ptype) p.ptype = '土地'; // 信義官網物件類型 3＝土地
   if (num(v.price)) { p.price = num(v.price); if (num(v.origPrice)) p.origPrice = num(v.origPrice); }
   for (const k of ['area','mainArea','balcony','age','parkArea','mgmtFee','landArea']) if (num(v[k]) != null) p[k] = num(v[k]);
   if (num(v.landUnit) != null && num(p.landUnit) == null) p.landUnit = num(v.landUnit);
   if (num(v.parkPrice) && !num(p.parkPrice)) { p.parkPrice = num(v.parkPrice); p.parkEst = false; }
-  if (num(v.units) && num(p.units) == null) p.units = num(v.units); // 總戶數：信義社區資訊頁有寫就帶入，同仁已填的不覆蓋
+  if (num(v.units) && num(p.units) == null) p.units = num(v.units);
+  for (const k of ['builder','pubFac']) if (S(v[k]) && !S(p[k])) p[k] = S(v[k]); // 建設公司、公共設施：社區資訊頁有寫就帶入，已填的不覆蓋 // 總戶數：信義社區資訊頁有寫就帶入，同仁已填的不覆蓋
   for (const k of ['floor','layout','direction','community','parkType','guard']) if (S(v[k])) p[k] = S(v[k]);
   if (/^https:\/\/res\.sinyi\.com\.tw\//.test(v.layoutImage || '')) p.layoutImage = v.layoutImage;
   if (!p.addrManual && S(v.address) && (!p.address || S(v.address).includes(p.address))) p.address = S(v.address);
